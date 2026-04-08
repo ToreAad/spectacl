@@ -1,0 +1,81 @@
+# spelunk
+
+`spelunk` is a small Common Lisp application scaffold built with SBCL, ASDF, Qlot, and Task.
+
+## Layout
+
+- `src/package.lisp`: package definition and exported entrypoints
+- `src/main.lisp`: application code
+- `spelunk.asd`: ASDF system definition
+- `dev.lisp`: development entrypoint
+- `build.lisp`: build script for a standalone executable
+- `Taskfile.yml`: `task dev` and `task build`
+- `tools/qlot.ps1`: PowerShell helper for `qlot init`, `qlot install`, and `qlot exec`
+- `qlfile`: project dependencies managed by Qlot
+
+## Prerequisites
+
+This project expects:
+
+- `sbcl`
+- Quicklisp
+- Qlot
+- `go-task`
+- PowerShell
+
+The helper script looks for Quicklisp at:
+
+```powershell
+$HOME\quicklisp\setup.lisp
+```
+
+## Install Dependencies
+
+Load the helper in your current PowerShell session:
+
+```powershell
+. .\tools\qlot.ps1
+```
+
+Install project-local dependencies with:
+
+```powershell
+qlot install
+```
+
+## Run In Development
+
+Start the development entrypoint with:
+
+```powershell
+task dev
+```
+
+That runs `qlot exec sbcl --load dev.lisp`. By default, `dev.lisp` loads the system, runs `spelunk:start-dev`, starts a Slynk server on `localhost:4005`, and keeps the process alive.
+
+## Build
+
+Build a standalone executable with:
+
+```powershell
+task build
+```
+
+That runs `qlot exec sbcl --load build.lisp` and produces:
+
+```text
+spelunk.exe
+```
+
+## Entry Points
+
+- `spelunk:main`: main application entrypoint
+- `spelunk:start-dev`: development startup entrypoint
+
+## Direct Qlot Usage
+
+Task does not replace `qlot`. For direct commands, load the helper and use:
+
+```powershell
+qlot exec sbcl --load dev.lisp
+```

@@ -1,0 +1,14 @@
+version: "3"
+
+tasks:
+  dev:
+    desc: Run the development entrypoint with qlot
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load dev.lisp"'
+
+  build:
+    desc: Build the standalone executable with qlot
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build.lisp"'
