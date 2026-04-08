@@ -1,0 +1,12 @@
+# suggested commands
+- List files: `Get-ChildItem` or `Get-ChildItem -Recurse`
+- Search text: `rg <pattern>`
+- Find files: `rg --files`
+- Load Qlot helper in PowerShell: `. .\\tools\\qlot.ps1`
+- Install dependencies: `qlot install`
+- Run development entrypoint: `task dev`
+- Direct dev run without Task: `qlot exec sbcl --load dev.lisp`
+- Build executable: `task build`
+- Direct build without Task: `qlot exec sbcl --load build.lisp`
+- Git status: `git status`
+- Git diff: `git diff`

@@ -26,10 +26,10 @@ CLI tool.
 
 ## Architecture
 
-```
-spelunk <command> [--package <pkg>] <argument>
+``` 
+spelunk [--host <host>] [--port <port>] [--package <pkg>] <command> <argument>
       │
-      │  Slynk/Swank wire protocol (TCP, default port 4005)
+      │  Slynk/Swank wire protocol (TCP, default localhost:4005)
       │
       ▼
 Running CL image (SBCL + SLY/SLIME)
@@ -44,6 +44,14 @@ Running CL image (SBCL + SLY/SLIME)
 The tool sends evaluation requests over the Slynk wire protocol and prints
 results to stdout. It is intentionally stateless — each invocation opens a
 connection, sends one request, reads the response, and exits.
+
+Connection targeting is explicit at the CLI layer:
+
+- `--host <host>` selects the Slynk/Swank server host, default `localhost`
+- `--port <port>` selects the Slynk/Swank server port, default `4005`
+
+This keeps the common local setup zero-config while still allowing agents to
+connect to a non-default image when needed.
 
 ### Wire Protocol
 
@@ -65,7 +73,15 @@ The running image must have Slynk started on a known port:
 (slynk:create-server :port 4005 :dont-close t)
 ```
 
-This is typically done in the user's init file or project startup script.
+By default, `spelunk` connects to `localhost:4005`, so this is typically done
+in the user's init file or project startup script on the same machine.
+
+If the image is listening on another interface or port, the CLI invocation must
+specify it explicitly:
+
+```bash
+spelunk --host 192.168.1.50 --port 4006 signature my-project:process-batch
+```
 
 ---
 
@@ -83,6 +99,10 @@ A `--package <pkg>` flag overrides the default package for unqualified symbols,
 allowing an agent to establish a working package context without qualifying
 every symbol.
 
+Package resolution is independent of transport targeting. `--host` and `--port`
+select which image to connect to; `--package` selects how bare symbol names are
+resolved inside that image.
+
 The resolution logic is evaluated inside the image as a sub-form composed into
 each query, not parsed client-side. This ensures the image's own `find-package`
 and `find-symbol` semantics apply correctly.
@@ -92,6 +112,16 @@ and `find-symbol` semantics apply correctly.
 ## Commands
 
 ### Query Commands
+
+Commands that return multiple facts should prefer a stable, machine-readable
+format over prose. For the agent-oriented introspection commands below, the
+output format is:
+
+- One Lisp property list per line
+- Keywords are stable field names (`:symbol`, `:kind`, `:source`, etc.)
+- Repeated records are emitted as multiple lines rather than nested prose
+- Values are printed with `prin1` so strings, lists, and symbols remain
+  parseable
 
 #### `signature <symbol>`
 
@@ -180,6 +210,155 @@ defun process-batch 0
 defun validate-item 512
 defclass batch-result 1204
 ```
+
+#### `symbol-info <symbol>`
+
+Returns a compact summary of what a symbol is in the running image. This is the
+recommended first query when an agent needs to inspect a variable,
+`defparameter`, constant, macro, function, generic function, or class without
+guessing which narrower command to call first.
+
+The command should gather, where applicable:
+
+- Canonical symbol name and home package
+- Visibility (`:external` or `:internal`)
+- Kinds (`:variable`, `:constant`, `:function`, `:generic-function`, `:macro`,
+  `:special-operator`, `:class`)
+- `boundp` / `fboundp`
+- Current value for bound variables and constants
+- Function arglist for callable symbols
+- Function or variable documentation
+- Source location
+
+Output format: a single property list.
+
+```lisp
+$ spelunk symbol-info my-project:*default-limit*
+(:symbol "MY-PROJECT:*DEFAULT-LIMIT*"
+ :package "MY-PROJECT"
+ :visibility :external
+ :kinds (:variable)
+ :boundp t
+ :value 100
+ :documentation "Default processing limit."
+ :source "/home/user/my-project/src/config.lisp:128")
+```
+
+#### `list-package-symbols <package>`
+
+Lists symbols accessible in a package so an agent can discover an API surface
+without relying on substring search. By default it should return external
+symbols only; a flag such as `--all` may include internal symbols as well.
+
+Output format: one property list per symbol.
+
+```lisp
+$ spelunk list-package-symbols my-project
+(:symbol "MY-PROJECT:PROCESS-BATCH" :visibility :external :kinds (:function))
+(:symbol "MY-PROJECT:*DEFAULT-LIMIT*" :visibility :external :kinds (:variable))
+```
+
+#### `methods <symbol>`
+
+Returns the methods of a generic function, including qualifiers and
+specializers. This is more useful to an agent than raw `describe` output when
+it needs to understand dispatch behavior.
+
+Output format: one property list per method.
+
+```lisp
+$ spelunk methods my-project:process-batch
+(:generic-function "MY-PROJECT:PROCESS-BATCH"
+ :qualifiers ()
+ :specializers ("STANDARD-OBJECT")
+ :lambda-list "(ITEMS &KEY VERBOSE LIMIT)"
+ :source "/home/user/my-project/src/batch.lisp:2048")
+```
+
+#### `class-info <symbol>`
+
+Returns class metadata in a structured form. This should include direct
+superclasses, documentation, and slots with initargs/readers/writers so an
+agent can safely construct and edit objects.
+
+Output format: one class summary property list followed by one property list per
+slot.
+
+```lisp
+$ spelunk class-info my-project:batch-result
+(:class "MY-PROJECT:BATCH-RESULT"
+ :superclasses ("STANDARD-OBJECT")
+ :documentation "Result of processing a batch.")
+(:slot "ITEMS" :initargs (":ITEMS") :readers ("BATCH-RESULT-ITEMS"))
+(:slot "ERRORS" :initargs (":ERRORS") :readers ("BATCH-RESULT-ERRORS"))
+```
+
+#### `macroexpand <form>`
+
+Expands a form in the running image so the agent can inspect macro-generated
+code instead of reasoning from source macros alone.
+
+Default behavior should be single-step expansion (`macroexpand-1`); an `--all`
+flag may request full recursive expansion.
+
+Output format: the expanded Lisp form printed with `pprint`.
+
+```lisp
+$ spelunk macroexpand "(when ready (process item))"
+(IF READY
+    (PROGN (PROCESS ITEM)))
+```
+
+#### `find-variable-refs <symbol>`
+
+Returns variable-oriented cross references rather than call sites. This command
+is intended for specials, `defvar` / `defparameter`, and constants where an
+agent wants to know who reads or writes a global.
+
+The command should support a mode flag such as `--mode refs|sets|binds|all`,
+defaulting to `all`.
+
+Output format: one property list per reference.
+
+```lisp
+$ spelunk find-variable-refs my-project:*default-limit* --mode all
+(:kind :reference :name "MY-PROJECT:PROCESS-BATCH"
+ :source "/home/user/my-project/src/batch.lisp:2110")
+(:kind :set :name "MY-PROJECT:CONFIGURE-LIMITS"
+ :source "/home/user/my-project/src/config.lisp:944")
+```
+
+#### `list-packages`
+
+Lists packages currently present in the image so an agent can discover valid
+package contexts before attempting symbol resolution.
+
+Output format: one property list per package.
+
+```lisp
+$ spelunk list-packages
+(:package "CL" :nicknames ("COMMON-LISP"))
+(:package "MY-PROJECT" :nicknames ("MP"))
+```
+
+#### `loaded-systems`
+
+Lists ASDF systems currently known to the image. This helps an agent tell the
+difference between project code, dependencies, and absent systems.
+
+Output format: one property list per system.
+
+```lisp
+$ spelunk loaded-systems
+(:system "my-project" :loaded t :pathname "/home/user/my-project/my-project.asd")
+(:system "alexandria" :loaded t)
+```
+
+Debugger-only inspection of lexical locals and function parameters is
+intentionally out of scope for these commands. That requires stack-frame-aware
+commands (for example `backtrace`, `frame-locals`, or `inspect-frame`) and
+should be treated as a later debugger integration rather than part of the base
+query surface.
 
 ---
 
@@ -283,6 +462,24 @@ into its query, rather than calling `find-symbol` directly with a raw string:
                           (find-package "<default-package>")))))
 ```
 
+### Structured Introspection Output
+
+The newer agent-facing introspection commands (`symbol-info`,
+`list-package-symbols`, `methods`, `class-info`, `find-variable-refs`,
+`list-packages`, `loaded-systems`) should return stable property lists rather
+than free-form prose.
+
+This keeps implementation simple on the Lisp side while giving agents something
+deterministic to parse. In particular:
+
+- A single logical result is printed as one property list
+- Result sets are printed as one property list per line
+- `:source` values use the same `file:offset` convention as `find-definition`
+- Values should be rendered under conservative print settings so large objects
+  do not flood stdout (`*print-length*`, `*print-level*`)
+- Commands should prefer summary renderings of values over unreadable object
+  dumps
+
 ### Response Parsing
 
 The raw Slynk response is scanned for `:return (:ok "output" "value")`. The
@@ -315,21 +512,32 @@ You have access to a running Common Lisp image via the `spelunk` CLI tool.
 Use it to look up real runtime information rather than guessing.
 
   spelunk signature <symbol>          argument list
+  spelunk symbol-info <symbol>        structured symbol/variable/function info
   spelunk doc <symbol>                docstring
   spelunk describe <symbol>           full describe (good for classes/generics)
   spelunk apropos <term>              search symbols by substring
   spelunk find-definition <symbol>    source file and offset
   spelunk find-refs <symbol>          all call sites
+  spelunk find-variable-refs <symbol> read/write/bind references for globals
+  spelunk methods <symbol>            methods of a generic function
+  spelunk class-info <symbol>         structured class and slot metadata
+  spelunk macroexpand <form>          inspect macro expansion
+  spelunk list-package-symbols <pkg>  discover exported symbols in a package
+  spelunk list-packages               discover package contexts in the image
+  spelunk loaded-systems              list ASDF systems present in the image
   spelunk list-symbols <file>         all top-level definitions in a file
   spelunk recompile <symbol>          recompile a single definition
   spelunk recompile-file <file>       recompile and reload a file
   spelunk eval <form>                 evaluate an arbitrary form
 
+  --host <host>                          Slynk/Swank host, default localhost
+  --port <port>                          Slynk/Swank port, default 4005
   --package <pkg>                        default package for unqualified symbols
 
 All symbol arguments accept package:symbol, package::symbol, or bare symbol.
 Always prefer spelunk over static guesses when working with project or
-library symbols. The image has all loaded systems available.
+library symbols. The image has all loaded systems available. Unless told
+otherwise, connect to `localhost:4005`.
 ```
 
 ---
