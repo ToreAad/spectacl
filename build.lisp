@@ -2,10 +2,10 @@
 (asdf:load-system "spelunk")
 
 (defun spelunk-entry ()
-  (spelunk:main)
-  (sb-ext:exit :code 0))
+  (sb-ext:exit :code (spelunk:main)))
 
 (sb-ext:save-lisp-and-die
  "spelunk.exe"
  :toplevel #'spelunk-entry
+ :save-runtime-options t
  :executable t)

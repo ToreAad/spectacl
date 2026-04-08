@@ -1,8 +1,25 @@
 (in-package #:spelunk)
 
-(defun main ()
-  (format t "Hello from spelunk!~%")
-  (finish-output))
+(defun default-command-line-arguments ()
+  #+sbcl (rest sb-ext:*posix-argv*)
+  #-sbcl (uiop:command-line-arguments))
+
+(defun main (&optional (arguments (default-command-line-arguments)))
+  (handler-case
+      (let ((exit-code (run-cli arguments)))
+        (finish-output *standard-output*)
+        exit-code)
+    (spelunk-error (condition)
+      (format *error-output* "~A~%" (spelunk-error-message condition))
+      (when (spelunk-error-show-usage-p condition)
+        (terpri *error-output*)
+        (print-usage *error-output*))
+      (finish-output *error-output*)
+      (spelunk-error-exit-code condition))
+    (error (condition)
+      (format *error-output* "Unhandled error: ~A~%" condition)
+      (finish-output *error-output*)
+      1)))
 
 (defun start-dev ()
   (format t "Development environment loaded.~%")

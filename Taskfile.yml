@@ -12,3 +12,9 @@ tasks:
     platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build.lisp"'
+
+  smoketest:
+    desc: Run a live smoke test against a temporary local Slynk server
+    platforms: [windows]
+    cmds:
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\tools\smoketest.ps1"'
