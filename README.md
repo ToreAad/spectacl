@@ -9,8 +9,9 @@
 - `spelunk.asd`: ASDF system definition
 - `dev.lisp`: development entrypoint
 - `build.lisp`: build script for a standalone executable
+- `run.lisp`: application entrypoint wrapper for CLI execution
 - `test.lisp`: unit-test entrypoint for the ASDF test system
-- `Taskfile.yml`: `task dev`, `task build`, `task test`, and `task smoketest`
+- `Taskfile.yml`: `task dev`, `task run`, `task build`, `task test`, and `task smoketest`
 - `tests/`: FiveAM unit tests
 - `tools/qlot.ps1`: PowerShell helper for `qlot init`, `qlot install`, and `qlot exec`
 - `qlfile`: project dependencies managed by Qlot
@@ -55,6 +56,16 @@ task dev
 
 That runs `qlot exec sbcl --load dev.lisp`. By default, `dev.lisp` loads the system, runs `spelunk:start-dev`, starts a Slynk server on `localhost:4005`, and keeps the process alive.
 
+## Run
+
+Run the main application entrypoint with:
+
+```powershell
+task run -- --help
+```
+
+That runs `qlot exec sbcl --load run.lisp -- {{.CLI_ARGS}}`, loads the ASDF system, and exits with the status code returned by `spelunk:main`.
+
 ## Build
 
 Build a standalone executable with:
@@ -91,6 +102,12 @@ Task does not replace `qlot`. For direct commands, load the helper and use:
 
 ```powershell
 qlot exec sbcl --load dev.lisp
+```
+
+For direct CLI execution without Task:
+
+```powershell
+qlot exec sbcl --load run.lisp -- --help
 ```
 
 For unit tests without Task:
