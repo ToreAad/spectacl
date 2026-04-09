@@ -1,12 +1,12 @@
-# spelunk
+# spectacl
 
-`spelunk` is a small Common Lisp application scaffold built with SBCL, ASDF, Qlot, and Task.
+`spectacl` is a small Common Lisp application scaffold built with SBCL, ASDF, Qlot, and Task.
 
 ## Layout
 
 - `src/package.lisp`: package definition and exported entrypoints
 - `src/main.lisp`: application code
-- `spelunk.asd`: ASDF system definition
+- `spectacl.asd`: ASDF system definition
 - `dev.lisp`: development entrypoint
 - `build.lisp`: build script for a standalone executable
 - `run.lisp`: application entrypoint wrapper for CLI execution
@@ -54,7 +54,7 @@ Start the development entrypoint with:
 task dev
 ```
 
-That runs `qlot exec sbcl --load dev.lisp`. By default, `dev.lisp` loads the system, runs `spelunk:start-dev`, starts a Slynk server on `localhost:4005`, and keeps the process alive.
+That runs `qlot exec sbcl --load dev.lisp`. By default, `dev.lisp` loads the system, runs `spectacl:start-dev`, starts a Slynk server on `localhost:4005`, and keeps the process alive.
 
 ## Run
 
@@ -64,7 +64,7 @@ Run the main application entrypoint with:
 task run -- --help
 ```
 
-That runs `qlot exec sbcl --load run.lisp -- {{.CLI_ARGS}}`, loads the ASDF system, and exits with the status code returned by `spelunk:main`.
+That runs `qlot exec sbcl --load run.lisp -- {{.CLI_ARGS}}`, loads the ASDF system, and exits with the status code returned by `spectacl:main`.
 
 ## Build
 
@@ -77,7 +77,7 @@ task build
 That runs `qlot exec sbcl --load build.lisp` and produces:
 
 ```text
-spelunk.exe
+spectacl.exe
 ```
 
 ## Test
@@ -88,13 +88,13 @@ Run unit tests with:
 task test
 ```
 
-That runs `qlot exec sbcl --script test.lisp` and executes the `spelunk/tests`
+That runs `qlot exec sbcl --script test.lisp` and executes the `spectacl/tests`
 ASDF test system with FiveAM.
 
 ## Entry Points
 
-- `spelunk:main`: main application entrypoint
-- `spelunk:start-dev`: development startup entrypoint
+- `spectacl:main`: main application entrypoint
+- `spectacl:start-dev`: development startup entrypoint
 
 ## Direct Qlot Usage
 

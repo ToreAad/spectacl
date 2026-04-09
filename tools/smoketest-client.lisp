@@ -1,13 +1,13 @@
 (require :asdf)
-(asdf:load-system "spelunk")
+(asdf:load-system "spectacl")
 
 (defparameter *smoketest-host*
-  (or (uiop:getenv "SPELUNK_SMOKETEST_HOST")
+  (or (uiop:getenv "spectacl_SMOKETEST_HOST")
       "localhost"))
 
 (defparameter *smoketest-port*
   (parse-integer
-   (or (uiop:getenv "SPELUNK_SMOKETEST_PORT")
+   (or (uiop:getenv "spectacl_SMOKETEST_PORT")
        "4005")))
 
 (defun smoke-value-ok-p (value)
@@ -17,7 +17,7 @@
            (char= (char value 1) #\Space))))
 
 (multiple-value-bind (output value raw-frames)
-    (spelunk::eval-with-slynk *smoketest-host* *smoketest-port* "(+ 1 2)")
+    (spectacl::eval-with-slynk *smoketest-host* *smoketest-port* "(+ 1 2)")
   (unless (string= output "")
     (format *error-output* "Unexpected output: ~S~%" output)
     (sb-ext:exit :code 1))

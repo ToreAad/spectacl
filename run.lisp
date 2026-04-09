@@ -1,5 +1,5 @@
 (require :asdf)
-(load "spelunk.asd")
-(asdf:load-system "spelunk")
+(load "spectacl.asd")
+(asdf:load-system "spectacl")
 
-(sb-ext:exit :code (spelunk:main))
+(sb-ext:exit :code (spectacl:main))

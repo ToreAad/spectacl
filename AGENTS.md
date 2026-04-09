@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-`spelunk` is a small Common Lisp scaffold targeting SBCL. Keep source in `src/`: `src/package.lisp` defines the package and exports, and `src/main.lisp` holds application entrypoints. `spelunk.asd` declares the ASDF system in serial load order. `dev.lisp` is the development entrypoint, `build.lisp` builds the executable, `Taskfile.yml` wraps common commands, and `design.md` is the implementation spec. PowerShell helper scripts live in `tools/`.
+`spectacl` is a small Common Lisp scaffold targeting SBCL. Keep source in `src/`: `src/package.lisp` defines the package and exports, and `src/main.lisp` holds application entrypoints. `spectacl.asd` declares the ASDF system in serial load order. `dev.lisp` is the development entrypoint, `build.lisp` builds the executable, `Taskfile.yml` wraps common commands, and `design.md` is the implementation spec. PowerShell helper scripts live in `tools/`.
 
 ## Build, Test, and Development Commands
 
@@ -14,14 +14,14 @@ Load the Qlot helper first in PowerShell:
 
 - `qlot install`: install project-local Lisp dependencies.
 - `task dev`: run `qlot exec sbcl --load dev.lisp` and start the development image.
-- `task build`: run `qlot exec sbcl --load build.lisp` and produce `spelunk.exe`.
+- `task build`: run `qlot exec sbcl --load build.lisp` and produce `spectacl.exe`.
 - `qlot exec sbcl --load dev.lisp`: direct dev entrypoint without Task.
 
 There is no dedicated automated test command yet. If you add one, document it in `README.md` and this file.
 
 ## Coding Style & Naming Conventions
 
-Use idiomatic Common Lisp with simple top-level forms and package-qualified exports. Keep package definitions in `src/package.lisp` and implementation in `src/main.lisp` or new files added to `spelunk.asd` in load order. Prefer lowercase file names, hyphenated Lisp symbol names, and concise `defun` entrypoints such as `start-dev`. Match the existing formatting style and keep output explicit with forms like `finish-output` when printing CLI responses.
+Use idiomatic Common Lisp with simple top-level forms and package-qualified exports. Keep package definitions in `src/package.lisp` and implementation in `src/main.lisp` or new files added to `spectacl.asd` in load order. Prefer lowercase file names, hyphenated Lisp symbol names, and concise `defun` entrypoints such as `start-dev`. Match the existing formatting style and keep output explicit with forms like `finish-output` when printing CLI responses.
 
 ## Testing Guidelines
 
@@ -33,4 +33,4 @@ Git history is currently minimal; the existing subject is `init`. Use short, imp
 
 ## Architecture Notes
 
-Treat `design.md` as the source of truth for CLI behavior. `spelunk` is intended to be a stateless CLI that connects to a running Slynk/Swank image, defaulting to `localhost:4005`.
+Treat `design.md` as the source of truth for CLI behavior. `spectacl` is intended to be a stateless CLI that connects to a running Slynk/Swank image, defaulting to `localhost:4005`.

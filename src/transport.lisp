@@ -1,7 +1,7 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require "SB-BSD-SOCKETS"))
 
-(in-package #:spelunk)
+(in-package #:spectacl)
 
 (defconstant +slynk-message-length-width+ 6)
 

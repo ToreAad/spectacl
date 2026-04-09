@@ -1,15 +1,15 @@
-(asdf:defsystem "spelunk"
+(asdf:defsystem "spectacl"
   :version "0.1.0"
   :serial t
   :depends-on ()
-  :in-order-to ((asdf:test-op (asdf:test-op "spelunk/tests")))
+  :in-order-to ((asdf:test-op (asdf:test-op "spectacl/tests")))
   :components ((:file "src/package")
                (:file "src/cli")
                (:file "src/transport")
                (:file "src/main")))
 
-(asdf:defsystem "spelunk/tests"
-  :depends-on ("spelunk" "fiveam")
+(asdf:defsystem "spectacl/tests"
+  :depends-on ("spectacl" "fiveam")
   :serial t
   :components ((:file "tests/package")
                (:file "tests/helpers")
@@ -18,4 +18,4 @@
                (:file "tests/main"))
   :perform (asdf:test-op (op c)
             (declare (ignore op c))
-            (uiop:symbol-call :spelunk-tests :run-tests)))
+            (uiop:symbol-call :spectacl-tests :run-tests)))

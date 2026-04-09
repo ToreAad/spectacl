@@ -1,78 +1,78 @@
-(in-package #:spelunk-tests)
+(in-package #:spectacl-tests)
 
 (in-suite cli-suite)
 
 (test parse-cli-defaults
-  (let ((context (spelunk::parse-cli-arguments '("inspect" "target"))))
-    (is (typep context 'spelunk::cli-context))
-    (is (string= "localhost" (spelunk::cli-context-host context)))
-    (is (= 4005 (spelunk::cli-context-port context)))
-    (is (string= "CL-USER" (spelunk::cli-context-package context)))
-    (is (string= "inspect" (spelunk::cli-context-command context)))
-    (is (equal '("target") (spelunk::cli-context-command-arguments context)))))
+  (let ((context (spectacl::parse-cli-arguments '("inspect" "target"))))
+    (is (typep context 'spectacl::cli-context))
+    (is (string= "localhost" (spectacl::cli-context-host context)))
+    (is (= 4005 (spectacl::cli-context-port context)))
+    (is (string= "CL-USER" (spectacl::cli-context-package context)))
+    (is (string= "inspect" (spectacl::cli-context-command context)))
+    (is (equal '("target") (spectacl::cli-context-command-arguments context)))))
 
 (test parse-cli-help
-  (is (eq :help (spelunk::parse-cli-arguments '("-h"))))
-  (is (eq :help (spelunk::parse-cli-arguments '("--help")))))
+  (is (eq :help (spectacl::parse-cli-arguments '("-h"))))
+  (is (eq :help (spectacl::parse-cli-arguments '("--help")))))
 
 (test parse-cli-valid-options
-  (let ((context (spelunk::parse-cli-arguments
+  (let ((context (spectacl::parse-cli-arguments
                   '("--host" "example.com"
                     "--port" "4010"
                     "--package" "MY-PACKAGE"
                     "signature"
                     "thing"))))
-    (is (string= "example.com" (spelunk::cli-context-host context)))
-    (is (= 4010 (spelunk::cli-context-port context)))
-    (is (string= "MY-PACKAGE" (spelunk::cli-context-package context)))
-    (is (string= "signature" (spelunk::cli-context-command context)))
-    (is (equal '("thing") (spelunk::cli-context-command-arguments context)))))
+    (is (string= "example.com" (spectacl::cli-context-host context)))
+    (is (= 4010 (spectacl::cli-context-port context)))
+    (is (string= "MY-PACKAGE" (spectacl::cli-context-package context)))
+    (is (string= "signature" (spectacl::cli-context-command context)))
+    (is (equal '("thing") (spectacl::cli-context-command-arguments context)))))
 
 (test parse-cli-duplicate-option-error
-  (let ((condition (capture-spelunk-error
+  (let ((condition (capture-spectacl-error
                     (lambda ()
-                      (spelunk::parse-cli-arguments
+                      (spectacl::parse-cli-arguments
                        '("--host" "localhost" "--host" "remote" "cmd"))))))
-    (is (typep condition 'spelunk::spelunk-error))
+    (is (typep condition 'spectacl::spectacl-error))
     (is (string= "Duplicate option: --host"
-                 (spelunk::spelunk-error-message condition)))
-    (is-true (spelunk::spelunk-error-show-usage-p condition))))
+                 (spectacl::spectacl-error-message condition)))
+    (is-true (spectacl::spectacl-error-show-usage-p condition))))
 
 (test parse-cli-invalid-port-error
-  (let ((condition (capture-spelunk-error
+  (let ((condition (capture-spectacl-error
                     (lambda ()
-                      (spelunk::parse-cli-arguments
+                      (spectacl::parse-cli-arguments
                        '("--port" "abc" "cmd"))))))
-    (is (typep condition 'spelunk::spelunk-error))
+    (is (typep condition 'spectacl::spectacl-error))
     (is (string= "Port must be an integer: abc"
-                 (spelunk::spelunk-error-message condition)))
-    (is-true (spelunk::spelunk-error-show-usage-p condition))))
+                 (spectacl::spectacl-error-message condition)))
+    (is-true (spectacl::spectacl-error-show-usage-p condition))))
 
 (test parse-cli-missing-value-error
-  (let ((condition (capture-spelunk-error
+  (let ((condition (capture-spectacl-error
                     (lambda ()
-                      (spelunk::parse-cli-arguments
+                      (spectacl::parse-cli-arguments
                        '("--package"))))))
-    (is (typep condition 'spelunk::spelunk-error))
+    (is (typep condition 'spectacl::spectacl-error))
     (is (string= "Missing value for option: --package"
-                 (spelunk::spelunk-error-message condition)))
-    (is-true (spelunk::spelunk-error-show-usage-p condition))))
+                 (spectacl::spectacl-error-message condition)))
+    (is-true (spectacl::spectacl-error-show-usage-p condition))))
 
 (test parse-cli-unknown-option-error
-  (let ((condition (capture-spelunk-error
+  (let ((condition (capture-spectacl-error
                     (lambda ()
-                      (spelunk::parse-cli-arguments
+                      (spectacl::parse-cli-arguments
                        '("--bogus" "cmd"))))))
-    (is (typep condition 'spelunk::spelunk-error))
+    (is (typep condition 'spectacl::spectacl-error))
     (is (string= "Unknown option: --bogus"
-                 (spelunk::spelunk-error-message condition)))
-    (is-true (spelunk::spelunk-error-show-usage-p condition))))
+                 (spectacl::spectacl-error-message condition)))
+    (is-true (spectacl::spectacl-error-show-usage-p condition))))
 
 (test parse-cli-missing-command-error
-  (let ((condition (capture-spelunk-error
+  (let ((condition (capture-spectacl-error
                     (lambda ()
-                      (spelunk::parse-cli-arguments '())))))
-    (is (typep condition 'spelunk::spelunk-error))
+                      (spectacl::parse-cli-arguments '())))))
+    (is (typep condition 'spectacl::spectacl-error))
     (is (string= "Missing command"
-                 (spelunk::spelunk-error-message condition)))
-    (is-true (spelunk::spelunk-error-show-usage-p condition))))
+                 (spectacl::spectacl-error-message condition)))
+    (is-true (spectacl::spectacl-error-show-usage-p condition))))

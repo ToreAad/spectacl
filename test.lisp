@@ -1,2 +1,2 @@
 (require :asdf)
-(asdf:test-system "spelunk")
+(asdf:test-system "spectacl")

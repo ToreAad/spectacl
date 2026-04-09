@@ -1,10 +1,10 @@
-(defpackage #:spelunk-tests
+(defpackage #:spectacl-tests
   (:use #:cl #:fiveam)
   (:export #:run-tests))
 
-(in-package #:spelunk-tests)
+(in-package #:spectacl-tests)
 
-(def-suite spelunk-suite)
-(def-suite cli-suite :in spelunk-suite)
-(def-suite transport-suite :in spelunk-suite)
-(def-suite main-suite :in spelunk-suite)
+(def-suite spectacl-suite)
+(def-suite cli-suite :in spectacl-suite)
+(def-suite transport-suite :in spectacl-suite)
+(def-suite main-suite :in spectacl-suite)

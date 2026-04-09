@@ -1,8 +1,8 @@
-# spelunk — Design Document
+# spectacl — Design Document
 
 ## Overview
 
-`spelunk` is a CLI tool for querying and editing a running Common Lisp image
+`spectacl` is a CLI tool for querying and editing a running Common Lisp image
 from the command line. Its primary use case is to expose runtime information
 (function signatures, docstrings, source locations, cross-references) and
 structured editing capabilities to local coding agents such as Claude Code or
@@ -19,7 +19,7 @@ Common Lisp IDEs like SLY and SLIME derive their intelligence from a live
 image rather than static analysis. A coding agent operating on a CL codebase
 needs the same runtime information — argument lists, docstrings, source
 locations, cross-references — that a human developer gets through their editor.
-`spelunk` bridges this gap by making the running image queryable as a plain
+`spectacl` bridges this gap by making the running image queryable as a plain
 CLI tool.
 
 ---
@@ -27,7 +27,7 @@ CLI tool.
 ## Architecture
 
 ``` 
-spelunk [--host <host>] [--port <port>] [--package <pkg>] <command> <argument>
+spectacl [--host <host>] [--port <port>] [--package <pkg>] <command> <argument>
       │
       │  Slynk/Swank wire protocol (TCP, default localhost:4005)
       │
@@ -73,14 +73,14 @@ The running image must have Slynk started on a known port:
 (slynk:create-server :port 4005 :dont-close t)
 ```
 
-By default, `spelunk` connects to `localhost:4005`, so this is typically done
+By default, `spectacl` connects to `localhost:4005`, so this is typically done
 in the user's init file or project startup script on the same machine.
 
 If the image is listening on another interface or port, the CLI invocation must
 specify it explicitly:
 
 ```bash
-spelunk --host 192.168.1.50 --port 4006 signature my-project:process-batch
+spectacl --host 192.168.1.50 --port 4006 signature my-project:process-batch
 ```
 
 ---
@@ -130,7 +130,7 @@ Returns the argument list of a function or generic function.
 Uses `swank-backend:arglist` on the resolved symbol's function binding.
 
 ```
-$ spelunk signature my-project:process-batch
+$ spectacl signature my-project:process-batch
 (ITEMS &KEY (VERBOSE T) LIMIT)
 ```
 
@@ -141,7 +141,7 @@ Returns the docstring of a function.
 Uses `cl:documentation` with type `'function`.
 
 ```
-$ spelunk doc my-project:process-batch
+$ spectacl doc my-project:process-batch
 Process ITEMS in sequence. LIMIT caps the number processed.
 ```
 
@@ -151,7 +151,7 @@ Returns the full `cl:describe` output for a symbol. Best for generic functions
 (shows all methods) and classes (shows slots).
 
 ```
-$ spelunk describe cl:hash-table
+$ spectacl describe cl:hash-table
 ```
 
 #### `apropos <term>`
@@ -160,7 +160,7 @@ Searches all loaded symbols for names containing the given substring. Useful
 when the agent does not know the exact symbol name.
 
 ```
-$ spelunk apropos "hash-table"
+$ spectacl apropos "hash-table"
 ```
 
 #### `find-definition <symbol>`
@@ -171,7 +171,7 @@ Uses `slynk:find-definitions`. Output format is `file:offset`, suitable for
 composing with editor commands or further processing.
 
 ```
-$ spelunk find-definition my-project:process-batch
+$ spectacl find-definition my-project:process-batch
 /home/user/my-project/src/batch.lisp:2048
 ```
 
@@ -182,7 +182,7 @@ Returns all call sites of a function known to the image.
 Uses `slynk:xref :calls`. Returns one `(name . location)` pair per line.
 
 ```
-$ spelunk find-refs my-project:process-batch
+$ spectacl find-refs my-project:process-batch
 ```
 
 #### `eval <form>`
@@ -191,7 +191,7 @@ Evaluates an arbitrary Lisp form in the image and returns the result. Escape
 hatch for anything not covered by the named commands.
 
 ```
-$ spelunk eval "(mapcar #'symbol-name (list 'foo 'bar))"
+$ spectacl eval "(mapcar #'symbol-name (list 'foo 'bar))"
 ```
 
 #### `list-symbols <file>`
@@ -205,7 +205,7 @@ Uses `cl:read` in a loop, filtering for `defun`, `defmacro`, `defclass`,
 Output format: one entry per line, `kind name offset`.
 
 ```
-$ spelunk list-symbols src/batch.lisp
+$ spectacl list-symbols src/batch.lisp
 defun process-batch 0
 defun validate-item 512
 defclass batch-result 1204
@@ -233,7 +233,7 @@ The command should gather, where applicable:
 Output format: a single property list.
 
 ```lisp
-$ spelunk symbol-info my-project:*default-limit*
+$ spectacl symbol-info my-project:*default-limit*
 (:symbol "MY-PROJECT:*DEFAULT-LIMIT*"
  :package "MY-PROJECT"
  :visibility :external
@@ -253,7 +253,7 @@ symbols only; a flag such as `--all` may include internal symbols as well.
 Output format: one property list per symbol.
 
 ```lisp
-$ spelunk list-package-symbols my-project
+$ spectacl list-package-symbols my-project
 (:symbol "MY-PROJECT:PROCESS-BATCH" :visibility :external :kinds (:function))
 (:symbol "MY-PROJECT:*DEFAULT-LIMIT*" :visibility :external :kinds (:variable))
 ```
@@ -267,7 +267,7 @@ it needs to understand dispatch behavior.
 Output format: one property list per method.
 
 ```lisp
-$ spelunk methods my-project:process-batch
+$ spectacl methods my-project:process-batch
 (:generic-function "MY-PROJECT:PROCESS-BATCH"
  :qualifiers ()
  :specializers ("STANDARD-OBJECT")
@@ -285,7 +285,7 @@ Output format: one class summary property list followed by one property list per
 slot.
 
 ```lisp
-$ spelunk class-info my-project:batch-result
+$ spectacl class-info my-project:batch-result
 (:class "MY-PROJECT:BATCH-RESULT"
  :superclasses ("STANDARD-OBJECT")
  :documentation "Result of processing a batch.")
@@ -304,7 +304,7 @@ flag may request full recursive expansion.
 Output format: the expanded Lisp form printed with `pprint`.
 
 ```lisp
-$ spelunk macroexpand "(when ready (process item))"
+$ spectacl macroexpand "(when ready (process item))"
 (IF READY
     (PROGN (PROCESS ITEM)))
 ```
@@ -321,7 +321,7 @@ defaulting to `all`.
 Output format: one property list per reference.
 
 ```lisp
-$ spelunk find-variable-refs my-project:*default-limit* --mode all
+$ spectacl find-variable-refs my-project:*default-limit* --mode all
 (:kind :reference :name "MY-PROJECT:PROCESS-BATCH"
  :source "/home/user/my-project/src/batch.lisp:2110")
 (:kind :set :name "MY-PROJECT:CONFIGURE-LIMITS"
@@ -336,7 +336,7 @@ package contexts before attempting symbol resolution.
 Output format: one property list per package.
 
 ```lisp
-$ spelunk list-packages
+$ spectacl list-packages
 (:package "CL" :nicknames ("COMMON-LISP"))
 (:package "MY-PROJECT" :nicknames ("MP"))
 ```
@@ -349,7 +349,7 @@ difference between project code, dependencies, and absent systems.
 Output format: one property list per system.
 
 ```lisp
-$ spelunk loaded-systems
+$ spectacl loaded-systems
 (:system "my-project" :loaded t :pathname "/home/user/my-project/my-project.asd")
 (:system "alexandria" :loaded t)
 ```
@@ -428,7 +428,7 @@ Steps:
 3. `slynk:compile-string-for-emacs` with the form text, file, and offset
 
 ```
-$ spelunk recompile my-project:process-batch
+$ spectacl recompile my-project:process-batch
 Recompiled MY-PROJECT:PROCESS-BATCH
 ```
 
@@ -437,7 +437,7 @@ Recompiled MY-PROJECT:PROCESS-BATCH
 Recompiles and loads an entire file via `compile-file` + `load`.
 
 ```
-$ spelunk recompile-file src/batch.lisp
+$ spectacl recompile-file src/batch.lisp
 ```
 
 ---
@@ -508,34 +508,34 @@ with `usocket` (vendored) and `sb-ext:exit` with `uiop:quit`.
 ## Invocation Examples for Agent System Prompt
 
 ```
-You have access to a running Common Lisp image via the `spelunk` CLI tool.
+You have access to a running Common Lisp image via the `spectacl` CLI tool.
 Use it to look up real runtime information rather than guessing.
 
-  spelunk signature <symbol>          argument list
-  spelunk symbol-info <symbol>        structured symbol/variable/function info
-  spelunk doc <symbol>                docstring
-  spelunk describe <symbol>           full describe (good for classes/generics)
-  spelunk apropos <term>              search symbols by substring
-  spelunk find-definition <symbol>    source file and offset
-  spelunk find-refs <symbol>          all call sites
-  spelunk find-variable-refs <symbol> read/write/bind references for globals
-  spelunk methods <symbol>            methods of a generic function
-  spelunk class-info <symbol>         structured class and slot metadata
-  spelunk macroexpand <form>          inspect macro expansion
-  spelunk list-package-symbols <pkg>  discover exported symbols in a package
-  spelunk list-packages               discover package contexts in the image
-  spelunk loaded-systems              list ASDF systems present in the image
-  spelunk list-symbols <file>         all top-level definitions in a file
-  spelunk recompile <symbol>          recompile a single definition
-  spelunk recompile-file <file>       recompile and reload a file
-  spelunk eval <form>                 evaluate an arbitrary form
+  spectacl signature <symbol>          argument list
+  spectacl symbol-info <symbol>        structured symbol/variable/function info
+  spectacl doc <symbol>                docstring
+  spectacl describe <symbol>           full describe (good for classes/generics)
+  spectacl apropos <term>              search symbols by substring
+  spectacl find-definition <symbol>    source file and offset
+  spectacl find-refs <symbol>          all call sites
+  spectacl find-variable-refs <symbol> read/write/bind references for globals
+  spectacl methods <symbol>            methods of a generic function
+  spectacl class-info <symbol>         structured class and slot metadata
+  spectacl macroexpand <form>          inspect macro expansion
+  spectacl list-package-symbols <pkg>  discover exported symbols in a package
+  spectacl list-packages               discover package contexts in the image
+  spectacl loaded-systems              list ASDF systems present in the image
+  spectacl list-symbols <file>         all top-level definitions in a file
+  spectacl recompile <symbol>          recompile a single definition
+  spectacl recompile-file <file>       recompile and reload a file
+  spectacl eval <form>                 evaluate an arbitrary form
 
   --host <host>                          Slynk/Swank host, default localhost
   --port <port>                          Slynk/Swank port, default 4005
   --package <pkg>                        default package for unqualified symbols
 
 All symbol arguments accept package:symbol, package::symbol, or bare symbol.
-Always prefer spelunk over static guesses when working with project or
+Always prefer spectacl over static guesses when working with project or
 library symbols. The image has all loaded systems available. Unless told
 otherwise, connect to `localhost:4005`.
 ```
@@ -547,7 +547,7 @@ otherwise, connect to `localhost:4005`.
 The tool itself should be distributed as a single `.lisp` file runnable with:
 
 ```bash
-sbcl --no-userinit --no-sysinit --script spelunk.lisp <command> <argument>
+sbcl --no-userinit --no-sysinit --script spectacl.lisp <command> <argument>
 ```
 
 `--no-userinit --no-sysinit` prevents personal init files from interfering.

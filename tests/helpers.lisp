@@ -1,24 +1,24 @@
-(in-package #:spelunk-tests)
+(in-package #:spectacl-tests)
 
 (defun capture-main-run (arguments)
   (let ((stdout (make-string-output-stream))
         (stderr (make-string-output-stream)))
     (let ((*standard-output* stdout)
           (*error-output* stderr))
-      (values (spelunk:main arguments)
+      (values (spectacl:main arguments)
               (get-output-stream-string stdout)
               (get-output-stream-string stderr)))))
 
-(defun capture-spelunk-error (thunk)
+(defun capture-spectacl-error (thunk)
   (handler-case
       (progn
         (funcall thunk)
         nil)
-    (spelunk::spelunk-error (condition)
+    (spectacl::spectacl-error (condition)
       condition)))
 
 (defun run-tests ()
-  (let ((results (fiveam:run 'spelunk-suite)))
+  (let ((results (fiveam:run 'spectacl-suite)))
     (fiveam:explain! results)
     (unless (fiveam:results-status results)
       (error "Unit tests failed."))

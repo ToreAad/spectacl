@@ -1,21 +1,21 @@
-(in-package #:spelunk)
+(in-package #:spectacl)
 
 (defparameter +default-host+ "localhost")
 (defparameter +default-port+ 4005)
 (defparameter +default-package+ "CL-USER")
 
-(define-condition spelunk-error (error)
+(define-condition spectacl-error (error)
   ((message
     :initarg :message
-    :reader spelunk-error-message)
+    :reader spectacl-error-message)
    (exit-code
     :initarg :exit-code
     :initform 1
-    :reader spelunk-error-exit-code)
+    :reader spectacl-error-exit-code)
    (show-usage-p
     :initarg :show-usage-p
     :initform nil
-    :reader spelunk-error-show-usage-p)))
+    :reader spectacl-error-show-usage-p)))
 
 (defstruct cli-context
   (host +default-host+ :type string)
@@ -27,16 +27,16 @@
 (defparameter *command-handlers* (make-hash-table :test #'equal))
 
 (defun signal-cli-error (control-string &rest arguments)
-  (error 'spelunk-error
+  (error 'spectacl-error
          :message (apply #'format nil control-string arguments)
          :show-usage-p t))
 
 (defun signal-runtime-error (control-string &rest arguments)
-  (error 'spelunk-error
+  (error 'spectacl-error
          :message (apply #'format nil control-string arguments)))
 
 (defun print-usage (&optional (stream *standard-output*))
-  (format stream "Usage: spelunk [--host <host>] [--port <port>] [--package <package>] <command> [arguments]~%")
+  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] <command> [arguments]~%")
   (format stream "~%")
   (format stream "Global options:~%")
   (format stream "  --host <host>       Slynk/Swank host (default: ~A)~%" +default-host+)
