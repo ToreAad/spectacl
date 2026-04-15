@@ -386,7 +386,7 @@ find the end by reading characters and tracking:
 
 This logic runs in the CLI process on the local filesystem.
 
-#### `replace-symbol <symbol> <new-form-file>`
+#### `replace-symbol [--recompile] <symbol> <new-form-file>`
 
 Replaces the entire top-level definition of `<symbol>` with the contents of
 `<new-form-file>`.
@@ -396,9 +396,17 @@ Steps:
 2. Find form bounds (start, end)
 3. Read new form from `<new-form-file>`
 4. Write: `(subseq old 0 start) + new-form + (subseq old end)`
-5. Optionally run `recompile <symbol>`
+5. If `--recompile` is present, compile the edited target form immediately
 
-#### `insert-after <symbol> <new-form-file>`
+Output policy:
+
+- Success without `--recompile`: `Replaced <CANONICAL-SYMBOL> in <file>`
+- Success with `--recompile`: print the edit success line, then the normal
+  `recompile` success output
+- Recompile failure after the file write: keep the edited file on disk, exit 1,
+  and report that the edit succeeded but recompilation failed
+
+#### `insert-after [--recompile] <symbol> <new-form-file>`
 
 Inserts the contents of `<new-form-file>` after the closing paren of
 `<symbol>`'s definition, with a blank line separator.
@@ -406,7 +414,7 @@ Inserts the contents of `<new-form-file>` after the closing paren of
 Steps are identical to `replace-symbol` except the splice point is `end` rather
 than `start..end`.
 
-#### `insert-before <symbol> <new-form-file>`
+#### `insert-before [--recompile] <symbol> <new-form-file>`
 
 Inserts content before the opening paren of `<symbol>`'s definition.
 
@@ -548,6 +556,12 @@ Use it to look up real runtime information rather than guessing.
   spectacl list-packages               discover package contexts in the image
   spectacl loaded-systems              list ASDF systems present in the image
   spectacl list-symbols <file>         all top-level definitions in a file
+  spectacl replace-symbol [--recompile] <symbol> <new-form-file>
+                                       replace a top-level form from a file
+  spectacl insert-before [--recompile] <symbol> <new-form-file>
+                                       insert a form before a definition
+  spectacl insert-after [--recompile] <symbol> <new-form-file>
+                                       insert a form after a definition
   spectacl recompile <symbol>          recompile a single definition
   spectacl recompile-file <file>       recompile and reload a file
   spectacl eval <form>                 evaluate an arbitrary form

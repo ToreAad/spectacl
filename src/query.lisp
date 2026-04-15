@@ -5,9 +5,6 @@
 
 (defparameter +list-symbols-eof+ (gensym "LIST-SYMBOLS-EOF"))
 
-(defun whitespace-character-p (character)
-  (member character '(#\Space #\Tab #\Newline #\Return #\Page)))
-
 (defun emit-text (text)
   (when (plusp (length text))
     (write-string text)
@@ -207,6 +204,21 @@
       (t
        (list :status :ok :locations (definition-locations resolved-symbol))))))
 
+(defun make-source-location-target-form (symbol-name default-package)
+  (make-symbol-query-form
+   symbol-name
+   default-package
+   `(cond
+      ((null resolved-symbol)
+       '(:status :symbol-not-found))
+      (t
+       (let ((location (first (definition-locations resolved-symbol))))
+         (if location
+             (list :status :ok
+                   :symbol (canonical-symbol-name resolved-symbol)
+                   :location location)
+             '(:status :no-source-location)))))))
+
 (defun make-find-refs-form (symbol-name default-package)
   (make-symbol-query-form
    symbol-name
@@ -337,53 +349,6 @@
                          form
                          :package-name (cli-context-package context))
       (emit-text (concatenate 'string output value)))))
-
-(defun skip-line-comment (content position)
-  (or (position #\Newline content :start position)
-      (length content)))
-
-(defun skip-block-comment (content position)
-  ;; Support nested #| ... |# comments so top-level offsets stay aligned.
-  (let ((depth 1)
-        (index (+ position 2))
-        (limit (length content)))
-    (loop while (< index limit)
-          do (cond
-               ((and (< (1+ index) limit)
-                     (char= (char content index) #\#)
-                     (char= (char content (1+ index)) #\|))
-                (incf depth)
-                (incf index 2))
-               ((and (< (1+ index) limit)
-                     (char= (char content index) #\|)
-                     (char= (char content (1+ index)) #\#))
-                (decf depth)
-                (incf index 2)
-                (when (zerop depth)
-                  (return-from skip-block-comment index)))
-               (t
-                (incf index))))
-    limit))
-
-(defun skip-insignificant-content (content position)
-  (let ((index position)
-        (limit (length content)))
-    (loop while (< index limit)
-          for character = (char content index)
-          do (cond
-               ((whitespace-character-p character)
-                (incf index))
-               ((char= character #\;)
-                (setf index (skip-line-comment content index))
-                (when (< index limit)
-                  (incf index)))
-               ((and (< (1+ index) limit)
-                     (char= character #\#)
-                     (char= (char content (1+ index)) #\|))
-                (setf index (skip-block-comment content index)))
-               (t
-                (return index)))
-          finally (return index))))
 
 (defun top-level-definition-entry (form offset)
   (when (and (consp form) (symbolp (first form)))

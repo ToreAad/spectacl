@@ -15,6 +15,9 @@ The current first-pass command surface is:
 - `find-refs <symbol>`
 - `eval <form>`
 - `list-symbols <file>`
+- `replace-symbol [--recompile] <symbol> <new-form-file>`
+- `insert-before [--recompile] <symbol> <new-form-file>`
+- `insert-after [--recompile] <symbol> <new-form-file>`
 - `recompile <symbol>`
 - `recompile-file <file>`
 
@@ -25,8 +28,10 @@ bare names resolved through `--package` (default `CL-USER`).
 
 - `src/package.lisp`: package definition and exported entrypoints
 - `src/main.lisp`: CLI entrypoint
+- `src/source.lisp`: local source scanning and file helpers
 - `src/query.lisp`: query command handlers and symbol-resolution helpers
 - `src/recompile.lisp`: recompilation command handlers
+- `src/edit.lisp`: local source editing command handlers
 - `src/transport.lisp`: low-level Slynk transport
 - `spectacl.asd`: ASDF system definition
 - `dev.lisp`: development entrypoint that starts Slynk on `localhost:4005`
