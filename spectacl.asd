@@ -6,6 +6,8 @@
   :components ((:file "src/package")
                (:file "src/cli")
                (:file "src/transport")
+               (:file "src/query")
+               (:file "src/recompile")
                (:file "src/main")))
 
 (asdf:defsystem "spectacl/tests"
@@ -15,6 +17,8 @@
                (:file "tests/helpers")
                (:file "tests/cli")
                (:file "tests/transport")
+               (:file "tests/query")
+               (:file "tests/recompile")
                (:file "tests/main"))
   :perform (asdf:test-op (op c)
             (declare (ignore op c))

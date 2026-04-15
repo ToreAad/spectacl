@@ -14,10 +14,12 @@ Load the Qlot helper first in PowerShell:
 
 - `qlot install`: install project-local Lisp dependencies.
 - `task dev`: run `qlot exec sbcl --load dev.lisp` and start the development image.
+- `task run -- --help`: run the CLI entrypoint through `run.lisp`. The Task wrapper uses SBCL's `--end-toplevel-options` marker so arguments reach `spectacl:main`.
 - `task build`: run `qlot exec sbcl --load build.lisp` and produce `spectacl.exe`.
+- `task test`: run the FiveAM unit suite through `test.lisp`.
+- `task smoketest`: run the live smoke harness against a temporary local Slynk server.
 - `qlot exec sbcl --load dev.lisp`: direct dev entrypoint without Task.
-
-There is no dedicated automated test command yet. If you add one, document it in `README.md` and this file.
+- `qlot exec sbcl --load run.lisp --end-toplevel-options --help`: direct CLI invocation without Task.
 
 ## Coding Style & Naming Conventions
 
@@ -25,7 +27,7 @@ Use idiomatic Common Lisp with simple top-level forms and package-qualified expo
 
 ## Testing Guidelines
 
-No test framework is present yet. When adding tests, place them under a top-level `tests/` directory, keep names aligned with the source file they cover, and prefer smoke tests that exercise CLI behavior through SBCL/Qlot entrypoints.
+Use `task test` for unit coverage and `task smoketest` for a live end-to-end check against a Slynk image. Place unit tests under the top-level `tests/` directory, keep names aligned with the source file they cover, and prefer smoke tests that exercise CLI behavior through the SBCL/Qlot entrypoints.
 
 ## Commit & Pull Request Guidelines
 

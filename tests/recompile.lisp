@@ -1,0 +1,149 @@
+(in-package #:spectacl-tests)
+
+(in-suite recompile-suite)
+
+(defun capture-main-run-with-scripted-slynk (arguments responses)
+  (let ((remaining (copy-list responses))
+        (captured-forms '())
+        (original (symbol-function 'spectacl::eval-with-slynk)))
+    (unwind-protect
+         (progn
+           (setf (symbol-function 'spectacl::eval-with-slynk)
+                 (lambda (host port form &key package-name)
+                   (declare (ignore host port package-name))
+                   (push form captured-forms)
+                   (unless remaining
+                     (error "No scripted Slynk response available."))
+                   (let ((response (pop remaining)))
+                     (values (or (getf response :output) "")
+                             (prin1-to-string (getf response :value))
+                             '()))))
+           (multiple-value-bind (exit-code stdout stderr)
+               (capture-main-run arguments)
+             (values exit-code stdout stderr (nreverse captured-forms) remaining)))
+      (setf (symbol-function 'spectacl::eval-with-slynk) original))))
+
+(test recompile-command-renders-success-and-builds-compile-form
+  (call-main-with-temp-source
+   (format nil "(defun smoke-target () 1)~C~C" #\Return #\Newline)
+   (lambda (path)
+     (let ((location (format nil "~A:1" (namestring path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            '("recompile" "smoke-target")
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))
+                  (list :value '(:status :ok
+                                 :successp t
+                                 :duration 0.1
+                                 :notes nil))))
+         (is (= 0 exit-code))
+         (is (string= (format nil "Recompiled CL-USER:SMOKE-TARGET~%") stdout))
+         (is (string= "" stderr))
+         (is (null remaining))
+         (is (= 2 (length forms)))
+         (is (search "FIND-DEFINITIONS-FOR-EMACS" (first forms)))
+         (is (search "COMPILE-STRING-FOR-EMACS" (second forms)))
+         (is (search "defun smoke-target" (second forms)))
+         (is-false (search (string #\Return) (second forms)))
+         (is (search ":POSITION 1" (second forms)))
+         (is (search ":LINE 1 1" (second forms))))))))
+
+(test recompile-command-symbol-not-found
+  (multiple-value-bind (exit-code stdout stderr forms remaining)
+      (capture-main-run-with-scripted-slynk
+       '("recompile" "missing")
+       (list (list :value '(:status :symbol-not-found))))
+    (declare (ignore forms))
+    (is (= 0 exit-code))
+    (is (string= (format nil "Symbol not found~%") stdout))
+    (is (string= "" stderr))
+    (is (null remaining))))
+
+(test recompile-command-no-source-location
+  (multiple-value-bind (exit-code stdout stderr forms remaining)
+      (capture-main-run-with-scripted-slynk
+       '("recompile" "smoke-target")
+       (list (list :value '(:status :no-source-location))))
+    (declare (ignore forms))
+    (is (= 0 exit-code))
+    (is (string= (format nil "No source location for smoke-target~%") stdout))
+    (is (string= "" stderr))
+    (is (null remaining))))
+
+(test recompile-command-compile-failure-is-nonzero
+  (call-main-with-temp-source
+   "(defun smoke-target () 1)\n"
+   (lambda (path)
+     (let ((location (format nil "~A:1" (namestring path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            '("recompile" "smoke-target")
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))
+                  (list :value '(:status :compile-failed
+                                 :successp nil
+                                 :duration 0.2
+                                 :notes ((:message "unused variable"
+                                          :severity :warning
+                                          :location nil)
+                                         (:message "boom"
+                                          :severity :error
+                                          :location "sample.lisp:2"))))))
+         (declare (ignore forms))
+         (is (= 1 exit-code))
+         (is (string= "" stdout))
+         (is (search "Compilation failed for CL-USER:SMOKE-TARGET" stderr))
+         (is (search "Compiler notes: 1 error, 1 warning" stderr))
+         (is (search "error: boom (sample.lisp:2)" stderr))
+         (is-false (search "Usage: spectacl" stderr))
+         (is (null remaining)))))))
+
+(test recompile-file-success-loads-and-summarizes-notes
+  (call-main-with-temp-source
+   "(defun from-file () 1)\n"
+   (lambda (path)
+     (multiple-value-bind (exit-code stdout stderr forms remaining)
+         (capture-main-run-with-scripted-slynk
+          (list "recompile-file" (namestring path))
+          (list (list :value '(:status :ok
+                               :successp t
+                               :duration 0.3
+                               :loaded t
+                               :faslfile "sample.fasl"
+                               :notes ((:message "style"
+                                        :severity :style-warning
+                                        :location nil))))))
+       (is (= 0 exit-code))
+       (is (string=
+            (format nil "Compiled and loaded ~A~%Compiler notes: 1 style warning~%"
+                    (namestring path))
+            stdout))
+       (is (string= "" stderr))
+       (is (null remaining))
+       (is (= 1 (length forms)))
+       (is (search "COMPILE-FILE-FOR-EMACS" (first forms)))
+       (is (search "LOAD-FILE" (first forms)))))))
+
+(test recompile-file-load-failure-is-nonzero
+  (call-main-with-temp-source
+   "(defun from-file () 1)\n"
+   (lambda (path)
+     (multiple-value-bind (exit-code stdout stderr forms remaining)
+         (capture-main-run-with-scripted-slynk
+          (list "recompile-file" (namestring path))
+          (list (list :value '(:status :load-failed
+                               :successp t
+                               :duration 0.3
+                               :loaded nil
+                               :faslfile "sample.fasl"
+                               :message "load boom"
+                               :notes nil))))
+       (declare (ignore forms))
+       (is (= 1 exit-code))
+       (is (string= "" stdout))
+       (is (search "Load failed for" stderr))
+       (is (search "load boom" stderr))
+       (is (null remaining))))))

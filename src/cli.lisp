@@ -25,6 +25,8 @@
   (command-arguments '() :type list))
 
 (defparameter *command-handlers* (make-hash-table :test #'equal))
+(defparameter *command-descriptions* (make-hash-table :test #'equal))
+(defparameter *command-order* '())
 
 (defun signal-cli-error (control-string &rest arguments)
   (error 'spectacl-error
@@ -45,8 +47,28 @@
   (format stream "  -h                  Show this help text~%")
   (format stream "~%")
   (format stream "Commands:~%")
-  (format stream "  No user-facing commands are implemented in this build yet.~%")
+  (if *command-order*
+      (dolist (command-name (reverse *command-order*))
+        (format stream "  spectacl ~A~36T~A~%"
+                command-name
+                (gethash command-name *command-descriptions*)))
+      (format stream "  No user-facing commands are implemented in this build yet.~%"))
   (finish-output stream))
+
+(defun register-command (name handler &key description)
+  (let ((key (string-downcase name)))
+    (setf (gethash key *command-handlers*) handler)
+    (when description
+      (unless (member key *command-order* :test #'equal)
+        (push key *command-order*))
+      (setf (gethash key *command-descriptions*) description))
+    key))
+
+(defun require-exact-command-arguments (context expected-count synopsis)
+  (let ((arguments (cli-context-command-arguments context)))
+    (unless (= (length arguments) expected-count)
+      (signal-cli-error "Usage: spectacl ~A" synopsis))
+    arguments))
 
 (defun parse-port (value)
   (handler-case

@@ -7,4 +7,6 @@
 (def-suite spectacl-suite)
 (def-suite cli-suite :in spectacl-suite)
 (def-suite transport-suite :in spectacl-suite)
+(def-suite query-suite :in spectacl-suite)
+(def-suite recompile-suite :in spectacl-suite)
 (def-suite main-suite :in spectacl-suite)

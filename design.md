@@ -113,9 +113,10 @@ and `find-symbol` semantics apply correctly.
 
 ### Query Commands
 
-Commands that return multiple facts should prefer a stable, machine-readable
-format over prose. For the agent-oriented introspection commands below, the
-output format is:
+Commands that return multiple facts should prefer a stable, line-oriented
+format over prose. The currently implemented first-pass commands mostly return
+plain text or one result per line. The newer structured introspection commands
+described later in this document should use the following output format:
 
 - One Lisp property list per line
 - Keywords are stable field names (`:symbol`, `:kind`, `:source`, etc.)
@@ -427,6 +428,15 @@ Steps:
 2. `read` the form from that position
 3. `slynk:compile-string-for-emacs` with the form text, file, and offset
 
+Output policy:
+
+- Success: `Recompiled <CANONICAL-SYMBOL>`
+- Success with notes: add a second summary line such as
+  `Compiler notes: 1 warning, 1 style warning`
+- Compile failure: exit 1, print `Compilation failed for <target>`, then the
+  note summary, then one diagnostic line per error or read error
+- Unresolved symbol and missing source location remain non-error stdout results
+
 ```
 $ spectacl recompile my-project:process-batch
 Recompiled MY-PROJECT:PROCESS-BATCH
@@ -435,6 +445,18 @@ Recompiled MY-PROJECT:PROCESS-BATCH
 #### `recompile-file <file>`
 
 Recompiles and loads an entire file via `compile-file` + `load`.
+
+The CLI should explicitly call `slynk:load-file` on the resulting fasl after a
+successful `slynk:compile-file-for-emacs` call rather than depending on editor
+side behavior.
+
+Output policy:
+
+- Success: `Compiled and loaded <file>`
+- Success with notes: add a second summary line
+- Compile failure: same failure rendering policy as `recompile`
+- Load failure after a successful compile: exit 1 and print
+  `Load failed for <file>` plus the backend message
 
 ```
 $ spectacl recompile-file src/batch.lisp
@@ -560,4 +582,3 @@ For convenience, symlink it onto `$PATH` with the shebang:
 
 No external dependencies beyond SBCL's standard distribution and the
 `swank-backend` package (available wherever SLY or SLIME is installed).
-

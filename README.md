@@ -1,24 +1,43 @@
 # spectacl
 
-`spectacl` is a small Common Lisp application scaffold built with SBCL, ASDF, Qlot, and Task.
+`spectacl` is a stateless Common Lisp CLI for querying and updating a running
+Slynk image from the shell.
+
+## Current Commands
+
+The current first-pass command surface is:
+
+- `signature <symbol>`
+- `doc <symbol>`
+- `describe <symbol>`
+- `apropos <term>`
+- `find-definition <symbol>`
+- `find-refs <symbol>`
+- `eval <form>`
+- `list-symbols <file>`
+- `recompile <symbol>`
+- `recompile-file <file>`
+
+All symbol-accepting commands support `package:symbol`, `package::symbol`, or
+bare names resolved through `--package` (default `CL-USER`).
 
 ## Layout
 
 - `src/package.lisp`: package definition and exported entrypoints
-- `src/main.lisp`: application code
+- `src/main.lisp`: CLI entrypoint
+- `src/query.lisp`: query command handlers and symbol-resolution helpers
+- `src/recompile.lisp`: recompilation command handlers
+- `src/transport.lisp`: low-level Slynk transport
 - `spectacl.asd`: ASDF system definition
-- `dev.lisp`: development entrypoint
-- `build.lisp`: build script for a standalone executable
-- `run.lisp`: application entrypoint wrapper for CLI execution
-- `test.lisp`: unit-test entrypoint for the ASDF test system
-- `Taskfile.yml`: `task dev`, `task run`, `task build`, `task test`, and `task smoketest`
-- `tests/`: FiveAM unit tests
-- `tools/qlot.ps1`: PowerShell helper for `qlot init`, `qlot install`, and `qlot exec`
-- `qlfile`: project dependencies managed by Qlot
+- `dev.lisp`: development entrypoint that starts Slynk on `localhost:4005`
+- `run.lisp`: SBCL wrapper for `spectacl:main`
+- `build.lisp`: standalone executable builder
+- `test.lisp`: FiveAM unit-test entrypoint
+- `tests/`: unit tests
+- `tools/smoketest.ps1`: live smoke harness
+- `tools/smoketest-client.lisp`: smoke client executed against a live image
 
 ## Prerequisites
-
-This project expects:
 
 - `sbcl`
 - Quicklisp
@@ -26,92 +45,84 @@ This project expects:
 - `go-task`
 - PowerShell
 
-The helper script looks for Quicklisp at:
-
-```powershell
-$HOME\quicklisp\setup.lisp
-```
-
-## Install Dependencies
-
-Load the helper in your current PowerShell session:
+Load the Qlot helper in your current PowerShell session:
 
 ```powershell
 . .\tools\qlot.ps1
 ```
 
-Install project-local dependencies with:
+Then install project-local dependencies:
 
 ```powershell
 qlot install
 ```
 
-## Run In Development
+## Development Workflow
 
-Start the development entrypoint with:
+Start the development image with:
 
 ```powershell
 task dev
 ```
 
-That runs `qlot exec sbcl --load dev.lisp`. By default, `dev.lisp` loads the system, runs `spectacl:start-dev`, starts a Slynk server on `localhost:4005`, and keeps the process alive.
+That runs `qlot exec sbcl --load dev.lisp`, loads the system, starts a Slynk
+server on `localhost:4005`, and keeps the image alive.
 
-## Run
-
-Run the main application entrypoint with:
+Run the CLI wrapper with:
 
 ```powershell
 task run -- --help
 ```
 
-That runs `qlot exec sbcl --load run.lisp -- {{.CLI_ARGS}}`, loads the ASDF system, and exits with the status code returned by `spectacl:main`.
+That now expands to:
 
-## Build
+```powershell
+qlot exec sbcl --load run.lisp --end-toplevel-options --help
+```
 
-Build a standalone executable with:
+The `--end-toplevel-options` marker is required so SBCL passes the remaining
+arguments through to `spectacl:main`.
+
+For direct CLI execution without Task, use the same marker:
+
+```powershell
+qlot exec sbcl --load run.lisp --end-toplevel-options signature spectacl:main
+```
+
+## Build And Verification
+
+Build the standalone executable with:
 
 ```powershell
 task build
 ```
 
-That runs `qlot exec sbcl --load build.lisp` and produces:
-
-```text
-spectacl.exe
-```
-
-## Test
-
-Run unit tests with:
+Run the unit suite with:
 
 ```powershell
 task test
 ```
 
-That runs `qlot exec sbcl --script test.lisp` and executes the `spectacl/tests`
-ASDF test system with FiveAM.
-
-## Entry Points
-
-- `spectacl:main`: main application entrypoint
-- `spectacl:start-dev`: development startup entrypoint
-
-## Direct Qlot Usage
-
-Task does not replace `qlot`. For direct commands, load the helper and use:
+Run the live smoke test against a temporary local Slynk server with:
 
 ```powershell
-qlot exec sbcl --load dev.lisp
+task smoketest
 ```
 
-For direct CLI execution without Task:
+The smoke test covers `eval`, `signature`, `find-definition`,
+`recompile-file`, and `recompile`. If port `4005` is already occupied,
+`tools/smoketest.ps1` will stop rather than reusing the existing listener.
 
-```powershell
-qlot exec sbcl --load run.lisp -- --help
+## Standalone Executable
+
+After `task build`, the generated executable is:
+
+```text
+spectacl.exe
 ```
 
-For unit tests without Task:
+Example:
 
 ```powershell
-qlot exec sbcl --script test.lisp
+.\spectacl.exe --package spectacl signature main
 ```

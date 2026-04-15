@@ -18,3 +18,9 @@
 {"type":"state","ts":"2026-04-08T20:06:35.5505385Z","data":{"id":"H357MQ","state":"doing","ts":"2026-04-08T20:06:35.5505385Z"}}
 {"type":"result","ts":"2026-04-08T20:23:28.5284729Z","data":{"task_id":"H357MQ","summary":"Added CLI parsing, executable argv handling, and Slynk transport foundation","path":"src\\cli.lisp","sha256_at_attach":"357e87853e51557f85fa6cc2975142d00d655a4556144428d740a94dd579a0a8","mtime_at_attach":"2026-04-08T20:19:54.1427809Z","git_commit_at_attach":"00ad02751234fd3c1cc864dab491af35e1a3b2ba","ts":"2026-04-08T20:23:28.5284729Z"}}
 {"type":"state","ts":"2026-04-08T20:23:28.5435696Z","data":{"id":"H357MQ","state":"done","ts":"2026-04-08T20:23:28.5435696Z"}}
+{"type":"claim","ts":"2026-04-09T20:31:42.5807115Z","data":{"id":"IYCM2E","agent_id":"gpt-5-codex@codex","ts":"2026-04-09T20:31:42.5807115Z"}}
+{"type":"state","ts":"2026-04-09T20:31:42.5807115Z","data":{"id":"IYCM2E","state":"doing","ts":"2026-04-09T20:31:42.5807115Z"}}
+{"type":"result","ts":"2026-04-09T20:52:15.2025755Z","data":{"task_id":"IYCM2E","summary":"Added symbol resolution plus the core query and source-discovery CLI commands","path":"src\\query.lisp","sha256_at_attach":"b4d09224d4714d819f4c8d9a9e10c02446ca8e2a3668d33722d666ce08cb984f","mtime_at_attach":"2026-04-09T20:50:10.7335092Z","git_commit_at_attach":"d67cd563c39167db6a5413dd5eb3af8eb8f0bad2","ts":"2026-04-09T20:52:15.2025755Z"}}
+{"type":"state","ts":"2026-04-09T20:52:15.2153498Z","data":{"id":"IYCM2E","state":"done","ts":"2026-04-09T20:52:15.2153498Z"}}
+{"type":"claim","ts":"2026-04-09T21:11:08.9422085Z","data":{"id":"ESJ2QG","agent_id":"gpt-5-codex@codex","ts":"2026-04-09T21:11:08.9422085Z"}}
+{"type":"state","ts":"2026-04-09T21:11:08.9422085Z","data":{"id":"ESJ2QG","state":"doing","ts":"2026-04-09T21:11:08.9422085Z"}}

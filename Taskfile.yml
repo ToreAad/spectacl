@@ -11,7 +11,7 @@ tasks:
     desc: Run the application entrypoint with qlot
     platforms: [windows]
     cmds:
-      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load run.lisp -- {{.CLI_ARGS}}"'
+      - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load run.lisp --end-toplevel-options {{.CLI_ARGS}}"'
 
   build:
     desc: Build the standalone executable with qlot

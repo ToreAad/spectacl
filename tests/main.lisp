@@ -8,6 +8,8 @@
     (is (= 0 exit-code))
     (is (search "Usage: spectacl" stdout))
     (is (search "Global options:" stdout))
+    (is (search "spectacl recompile" stdout))
+    (is (search "spectacl recompile-file" stdout))
     (is (string= "" stderr))))
 
 (test main-runtime-error-omits-usage
