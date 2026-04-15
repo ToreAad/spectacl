@@ -15,6 +15,14 @@ The current first-pass command surface is:
 - `find-refs <symbol>`
 - `eval <form>`
 - `list-symbols <file>`
+- `symbol-info <symbol>`
+- `list-package-symbols [--all] <package>`
+- `methods <symbol>`
+- `class-info <symbol>`
+- `macroexpand [--all] <form>`
+- `find-variable-refs <symbol> [--mode refs|sets|binds|all]`
+- `list-packages`
+- `loaded-systems`
 - `replace-symbol [--recompile] <symbol> <new-form-file>`
 - `insert-before [--recompile] <symbol> <new-form-file>`
 - `insert-after [--recompile] <symbol> <new-form-file>`
@@ -30,6 +38,7 @@ bare names resolved through `--package` (default `CL-USER`).
 - `src/main.lisp`: CLI entrypoint
 - `src/source.lisp`: local source scanning and file helpers
 - `src/query.lisp`: query command handlers and symbol-resolution helpers
+- `src/structured.lisp`: structured introspection and discovery command handlers
 - `src/recompile.lisp`: recompilation command handlers
 - `src/edit.lisp`: local source editing command handlers
 - `src/transport.lisp`: low-level Slynk transport

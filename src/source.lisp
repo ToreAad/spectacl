@@ -231,3 +231,44 @@
         (signal-runtime-error "Unable to read new form file ~A: ~A"
                               input-path
                               condition)))))
+
+(defun top-level-form-start-by-index (content target-index)
+  (when (and (integerp target-index)
+             (minusp target-index))
+    (return-from top-level-form-start-by-index nil))
+  (let ((offset 0)
+        (index 0))
+    (loop
+      (setf offset (skip-insignificant-content content offset))
+      (when (>= offset (length content))
+        (return nil))
+      (when (= index target-index)
+        (return offset))
+      (multiple-value-bind (form next-offset)
+          (read-from-string content nil +single-form-eof+ :start offset)
+        (when (eq form +single-form-eof+)
+          (return nil))
+        (setf offset next-offset)
+        (incf index)))))
+
+(defun definition-source-location-string (source-data)
+  (let ((pathname (getf source-data :pathname))
+        (character-offset (getf source-data :character-offset))
+        (form-path (getf source-data :form-path)))
+    (when pathname
+      (handler-case
+          (cond
+            ((and (integerp character-offset)
+                  (not (minusp character-offset)))
+             (format nil "~A:~D" pathname (1+ character-offset)))
+            ((and (consp form-path)
+                  (integerp (first form-path))
+                  (not (minusp (first form-path))))
+             (let* ((content (uiop:read-file-string pathname))
+                    (offset (top-level-form-start-by-index content (first form-path))))
+               (when offset
+                 (format nil "~A:~D" pathname (1+ offset)))))
+            (t
+             nil))
+        (error ()
+          nil)))))
