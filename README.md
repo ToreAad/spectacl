@@ -7,6 +7,7 @@ Slynk image from the shell.
 
 The current first-pass command surface is:
 
+- `quickstart`
 - `signature <symbol>`
 - `doc <symbol>`
 - `describe <symbol>`
@@ -72,6 +73,18 @@ qlot install
 ```
 
 ## Development Workflow
+
+Print the CLI quickstart guide with:
+
+```powershell
+task run -- quickstart
+```
+
+Or through the built executable:
+
+```powershell
+.\spectacl.exe quickstart
+```
 
 Start the development image with:
 

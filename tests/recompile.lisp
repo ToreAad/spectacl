@@ -23,6 +23,37 @@
              (values exit-code stdout stderr (nreverse captured-forms) remaining)))
       (setf (symbol-function 'spectacl::eval-with-slynk) original))))
 
+(defun call-with-remote-function-stubs (bindings thunk)
+  (let ((created-packages '())
+        (original-bindings '()))
+    (unwind-protect
+         (progn
+           (dolist (binding bindings)
+             (destructuring-bind (package-name symbol-name function) binding
+               (let* ((package (or (find-package package-name)
+                                   (let ((new-package (make-package package-name :use '("CL"))))
+                                     (push new-package created-packages)
+                                     new-package)))
+                      (symbol (or (find-symbol symbol-name package)
+                                  (intern symbol-name package)))
+                      (had-definition-p (fboundp symbol)))
+                 (push (list symbol had-definition-p
+                             (when had-definition-p
+                               (symbol-function symbol)))
+                       original-bindings)
+                 (setf (symbol-function symbol) function))))
+           (funcall thunk))
+      (dolist (binding original-bindings)
+        (destructuring-bind (symbol had-definition-p original-function) binding
+          (if had-definition-p
+              (setf (symbol-function symbol) original-function)
+              (fmakunbound symbol))))
+      (dolist (package created-packages)
+        (delete-package package)))))
+
+(defun evaluate-generated-remote-form (form-string)
+  (eval (read-from-string form-string)))
+
 (test recompile-command-renders-success-and-builds-compile-form
   (call-main-with-temp-source
    (format nil "(defun smoke-target () 1)~C~C" #\Return #\Newline)
@@ -125,7 +156,90 @@
        (is (null remaining))
        (is (= 1 (length forms)))
        (is (search "COMPILE-FILE-FOR-EMACS" (first forms)))
-       (is (search "LOAD-FILE" (first forms)))))))
+         (is (search "LOAD-FILE" (first forms)))))))
+
+(test make-recompile-form-normalizes-notes-in-remote-context
+  (let (captured-call)
+    (call-with-remote-function-stubs
+     (list
+      (list "SLYNK"
+            "COMPILE-STRING-FOR-EMACS"
+            (lambda (form-text source-file location original-source load-p)
+              (setf captured-call
+                    (list form-text source-file location original-source load-p))
+              (list :result
+                    (list (list :message "style"
+                                :severity :style-warning
+                                :location
+                                (list nil
+                                      '(:file "sample.lisp")
+                                      '(:position 17))))
+                    t
+                    0.25
+                    nil
+                    nil))))
+     (lambda ()
+       (let ((response
+               (evaluate-generated-remote-form
+                (spectacl::make-recompile-form "(defun sample () 1)"
+                                               "sample.lisp"
+                                               17
+                                               3
+                                               5))))
+         (is (equal '("(defun sample () 1)"
+                      nil
+                      ((:position 17) (:line 3 5))
+                      "sample.lisp"
+                      nil)
+                    captured-call))
+         (is (equal '(:status :ok
+                      :successp t
+                      :duration 0.25
+                      :notes ((:message "style"
+                               :severity :style-warning
+                               :location "sample.lisp:17")))
+                    response)))))))
+
+(test make-recompile-file-form-loads-fasl-and-normalizes-notes
+  (let (captured-compile-call loaded-fasl)
+    (call-with-remote-function-stubs
+     (list
+      (list "SLYNK"
+            "COMPILE-FILE-FOR-EMACS"
+            (lambda (source-file load-p)
+              (setf captured-compile-call (list source-file load-p))
+              (list :result
+                    (list (list :message "warning"
+                                :severity :warning
+                                :location
+                                (list nil
+                                      '(:file "sample.lisp")
+                                      '(:position 41))))
+                    t
+                    0.5
+                    nil
+                    "sample.fasl")))
+      (list "SLYNK"
+            "LOAD-FILE"
+            (lambda (faslfile)
+              (setf loaded-fasl faslfile)
+              :loaded)))
+     (lambda ()
+       (let ((response
+               (evaluate-generated-remote-form
+                (spectacl::make-recompile-file-form "sample.lisp"))))
+         (is (equal '("sample.lisp" t) captured-compile-call))
+         (is (string= "sample.fasl" loaded-fasl))
+         (is (equal '(:status :ok
+                      :successp t
+                      :duration 0.5
+                      :faslfile "sample.fasl"
+                      :loaded t
+                      :message nil
+                      :notes ((:message "warning"
+                               :severity :warning
+                               :location "sample.lisp:41")))
+                    response)))))))
 
 (test recompile-file-load-failure-is-nonzero
   (call-main-with-temp-source

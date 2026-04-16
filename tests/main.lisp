@@ -8,6 +8,7 @@
     (is (= 0 exit-code))
     (is (search "Usage: spectacl" stdout))
     (is (search "Global options:" stdout))
+    (is (search "spectacl quickstart" stdout))
     (is (search "spectacl symbol-info" stdout))
     (is (search "spectacl list-package-symbols" stdout))
     (is (search "spectacl methods" stdout))
@@ -21,6 +22,18 @@
     (is (search "spectacl insert-after" stdout))
     (is (search "spectacl recompile" stdout))
     (is (search "spectacl recompile-file" stdout))
+    (is (string= "" stderr))))
+
+(test quickstart-command-prints-guide
+  (multiple-value-bind (exit-code stdout stderr)
+      (capture-main-run '("quickstart"))
+    (is (= 0 exit-code))
+    (is (search "spectacl quickstart" stdout))
+    (is (search "1. START A SLYNK IMAGE" stdout))
+    (is (search "$ task dev" stdout))
+    (is (search "$ spectacl.exe eval \"(+ 1 2)\"" stdout))
+    (is (search "$ spectacl.exe recompile spectacl:main" stdout))
+    (is (search "$ spectacl.exe replace-symbol --recompile spectacl:main new-form.lisp" stdout))
     (is (string= "" stderr))))
 
 (test main-runtime-error-omits-usage

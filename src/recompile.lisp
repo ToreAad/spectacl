@@ -5,24 +5,24 @@
 
 (defun make-recompile-form (form-text source-file offset line column)
   (remote-helper-form
-   `(flet ((normalize-note (note)
-             (list :message (getf note :message)
-                   :severity (getf note :severity)
-                   :location (location-to-string (getf note :location))))
-           (normalize-result (result status)
-             (destructuring-bind (tag notes successp duration loadp faslfile) result
-               (declare (ignore tag loadp faslfile))
-               (list :status status
-                     :successp (if successp t nil)
-                     :duration duration
-                     :notes (mapcar #'normalize-note notes)))))
+   `(labels ((normalize-note (note)
+               (list :message (getf note :message)
+                     :severity (getf note :severity)
+                     :location (location-to-string (getf note :location))))
+             (normalize-result (result status)
+               (destructuring-bind (tag notes successp duration loadp faslfile) result
+                 (declare (ignore tag loadp faslfile))
+                 (list :status status
+                       :successp (if successp t nil)
+                       :duration duration
+                       :notes (mapcar #'normalize-note notes)))))
       (let ((*standard-output* (make-broadcast-stream))
             (*error-output* (make-broadcast-stream))
             (*trace-output* (make-broadcast-stream)))
         (let ((result (call-remote "SLYNK"
                                    "COMPILE-STRING-FOR-EMACS"
                                    ,form-text
-                                   ,source-file
+                                   nil
                                    '((:position ,offset) (:line ,line ,column))
                                    ,source-file
                                    nil)))
@@ -33,20 +33,20 @@
 
 (defun make-recompile-file-form (source-file)
   (remote-helper-form
-   `(flet ((normalize-note (note)
-             (list :message (getf note :message)
-                   :severity (getf note :severity)
-                   :location (location-to-string (getf note :location))))
-           (normalize-result (result status &optional message loaded)
-             (destructuring-bind (tag notes successp duration loadp faslfile) result
-               (declare (ignore tag loadp))
-               (list :status status
-                     :successp (if successp t nil)
-                     :duration duration
-                     :faslfile faslfile
-                     :loaded (if loaded t nil)
-                     :message message
-                     :notes (mapcar #'normalize-note notes)))))
+   `(labels ((normalize-note (note)
+               (list :message (getf note :message)
+                     :severity (getf note :severity)
+                     :location (location-to-string (getf note :location))))
+             (normalize-result (result status &optional message loaded)
+               (destructuring-bind (tag notes successp duration loadp faslfile) result
+                 (declare (ignore tag loadp))
+                 (list :status status
+                       :successp (if successp t nil)
+                       :duration duration
+                       :faslfile faslfile
+                       :loaded (if loaded t nil)
+                       :message message
+                       :notes (mapcar #'normalize-note notes)))))
       (let ((*standard-output* (make-broadcast-stream))
             (*error-output* (make-broadcast-stream))
             (*trace-output* (make-broadcast-stream)))

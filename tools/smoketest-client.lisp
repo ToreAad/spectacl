@@ -25,7 +25,7 @@
 (defun fail-smoketest (control-string &rest arguments)
   (apply #'format *error-output* control-string arguments)
   (finish-output *error-output*)
-  (sb-ext:exit :code 1))
+  (sb-ext:exit :code 1 :abort t))
 
 (defun assert-cli-success (label arguments predicate)
   (multiple-value-bind (exit-code stdout stderr)
@@ -167,4 +167,4 @@
         *smoketest-port*)
 (finish-output)
 
-(sb-ext:exit :code 0)
+(sb-ext:exit :code 0 :abort t)
