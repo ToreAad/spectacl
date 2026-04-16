@@ -46,95 +46,119 @@
   (or (getf response :status)
       (signal-runtime-error "Malformed remote response: ~S" response)))
 
+(defun sanitize-remote-form (form)
+  (let ((source-package (find-package "SPECTACL"))
+        (target-package (find-package "CL-USER"))
+        (symbol-cache (make-hash-table :test #'eq)))
+    (labels ((sanitize (node)
+               (cond
+                 ((consp node)
+                  (cons (sanitize (car node))
+                        (sanitize (cdr node))))
+                 ((symbolp node)
+                  (cond
+                    ((or (keywordp node)
+                         (null (symbol-package node))
+                         (not (eq (symbol-package node) source-package)))
+                     node)
+                    (t
+                     (or (gethash node symbol-cache)
+                         (setf (gethash node symbol-cache)
+                               (intern (symbol-name node) target-package))))))
+                 (t
+                  node))))
+      (sanitize form))))
+
 (defun remote-helper-form (body-form)
   (prin1-to-string
-   `(labels ((remote-function (package-name symbol-name)
-               (let* ((package (find-package package-name))
-                      (symbol (and package (find-symbol symbol-name package))))
-                 (unless (and symbol (fboundp symbol))
-                   (error "Missing remote function ~A:~A" package-name symbol-name))
-                 (symbol-function symbol)))
-             (call-remote (package-name symbol-name &rest arguments)
-               (apply (remote-function package-name symbol-name) arguments))
-             (resolve-package (package-name)
-               (and package-name (find-package (string-upcase package-name))))
-             (resolve-symbol (name default-package-name)
-               (let ((double-colon (search "::" name))
-                     (single-colon (position #\: name)))
-                 (cond
-                   (double-colon
-                    (let ((package (resolve-package (subseq name 0 double-colon))))
-                      (and package
-                           (find-symbol (string-upcase (subseq name (+ double-colon 2)))
-                                        package))))
-                   (single-colon
-                    (let ((package (resolve-package (subseq name 0 single-colon))))
-                      (and package
-                           (find-symbol (string-upcase (subseq name (1+ single-colon)))
-                                        package))))
-                   (t
-                    (let ((package (resolve-package default-package-name)))
-                      (and package
-                           (find-symbol (string-upcase name) package)))))))
-             (canonical-symbol-name (symbol)
-               (let ((package (symbol-package symbol)))
-                 (cond
-                   ((null package)
-                    (symbol-name symbol))
-                   (t
-                    (multiple-value-bind (present status)
-                        (find-symbol (symbol-name symbol) package)
-                      (declare (ignore present))
-                      (format nil "~A~A~A"
-                              (package-name package)
-                              (if (eq status :external) ":" "::")
-                              (symbol-name symbol)))))))
-             (location-file-name (location)
-               (let ((buffer (second location)))
-                 (cond
-                   ((and (consp buffer) (eq (first buffer) :file))
-                    (second buffer))
-                   ((and (consp buffer) (eq (first buffer) :buffer-and-file))
-                    (third buffer))
-                   (t
-                    nil))))
-             (location-offset (location)
-               (let ((position (third location)))
-                 (cond
-                   ((and (consp position) (eq (first position) :position))
-                    (second position))
-                   ((listp position)
-                    (second (assoc :position position)))
-                   (t
-                    nil))))
-             (location-to-string (location)
-               (let ((file-name (and (consp location) (location-file-name location)))
-                     (offset (and (consp location) (location-offset location))))
-                 (when file-name
-                   (if offset
-                       (format nil "~A:~D" file-name offset)
-                       file-name))))
-             (definition-locations (symbol)
-               (let ((definitions (call-remote "SLYNK"
-                                               "FIND-DEFINITIONS-FOR-EMACS"
-                                               (canonical-symbol-name symbol))))
-                 (remove nil
-                         (mapcar (lambda (entry) (location-to-string (second entry)))
-                                 definitions))))
-             (xref-references (symbol)
-               (let ((xrefs (call-remote "SLYNK"
-                                         "XREF"
-                                         :calls
-                                         (canonical-symbol-name symbol))))
-                 (cond
-                   ((eq xrefs :not-implemented)
-                    :not-implemented)
-                   (t
-                    (mapcar (lambda (entry)
-                              (cons (first entry)
-                                    (location-to-string (second entry))))
-                            xrefs))))))
-      ,body-form)))
+   (sanitize-remote-form
+    `(labels ((remote-function (package-name symbol-name)
+                (let* ((package (find-package package-name))
+                       (symbol (and package (find-symbol symbol-name package))))
+                  (unless (and symbol (fboundp symbol))
+                    (error "Missing remote function ~A:~A" package-name symbol-name))
+                  (symbol-function symbol)))
+              (call-remote (package-name symbol-name &rest arguments)
+                (apply (remote-function package-name symbol-name) arguments))
+              (resolve-package (package-name)
+                (and package-name (find-package (string-upcase package-name))))
+              (resolve-symbol (name default-package-name)
+                (let ((double-colon (search "::" name))
+                      (single-colon (position #\: name)))
+                  (cond
+                    (double-colon
+                     (let ((package (resolve-package (subseq name 0 double-colon))))
+                       (and package
+                            (find-symbol (string-upcase (subseq name (+ double-colon 2)))
+                                         package))))
+                    (single-colon
+                     (let ((package (resolve-package (subseq name 0 single-colon))))
+                       (and package
+                            (find-symbol (string-upcase (subseq name (1+ single-colon)))
+                                         package))))
+                    (t
+                     (let ((package (resolve-package default-package-name)))
+                       (and package
+                            (find-symbol (string-upcase name) package)))))))
+              (canonical-symbol-name (symbol)
+                (let ((package (symbol-package symbol)))
+                  (cond
+                    ((null package)
+                     (symbol-name symbol))
+                    (t
+                     (multiple-value-bind (present status)
+                         (find-symbol (symbol-name symbol) package)
+                       (declare (ignore present))
+                       (format nil "~A~A~A"
+                               (package-name package)
+                               (if (eq status :external) ":" "::")
+                               (symbol-name symbol)))))))
+              (location-file-name (location)
+                (let ((buffer (second location)))
+                  (cond
+                    ((and (consp buffer) (eq (first buffer) :file))
+                     (second buffer))
+                    ((and (consp buffer) (eq (first buffer) :buffer-and-file))
+                     (third buffer))
+                    (t
+                     nil))))
+              (location-offset (location)
+                (let ((position (third location)))
+                  (cond
+                    ((and (consp position) (eq (first position) :position))
+                     (second position))
+                    ((listp position)
+                     (second (assoc :position position)))
+                    (t
+                     nil))))
+              (location-to-string (location)
+                (let ((file-name (and (consp location) (location-file-name location)))
+                      (offset (and (consp location) (location-offset location))))
+                  (when file-name
+                    (if offset
+                        (format nil "~A:~D" file-name offset)
+                        file-name))))
+              (definition-locations (symbol)
+                (let ((definitions (call-remote "SLYNK"
+                                                "FIND-DEFINITIONS-FOR-EMACS"
+                                                (canonical-symbol-name symbol))))
+                  (remove nil
+                          (mapcar (lambda (entry) (location-to-string (second entry)))
+                                  definitions))))
+              (xref-references (symbol)
+                (let ((xrefs (call-remote "SLYNK"
+                                          "XREF"
+                                          :calls
+                                          (canonical-symbol-name symbol))))
+                  (cond
+                    ((eq xrefs :not-implemented)
+                     :not-implemented)
+                    (t
+                     (mapcar (lambda (entry)
+                               (cons (first entry)
+                                     (location-to-string (second entry))))
+                             xrefs))))))
+       ,body-form))))
 
 (defun make-symbol-query-form (symbol-name default-package body-form)
   (remote-helper-form

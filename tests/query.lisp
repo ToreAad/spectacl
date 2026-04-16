@@ -95,6 +95,16 @@
          stdout))
     (is (string= "" stderr))))
 
+(test remote-helper-forms-avoid-spectacl-package-qualification
+  (let ((signature-form (spectacl::make-signature-form "alpha" "CL-USER"))
+        (find-definition-form (spectacl::make-find-definition-form "alpha" "CL-USER"))
+        (apropos-form (spectacl::make-apropos-form "alpha")))
+    (is-false (search "SPECTACL::" signature-form))
+    (is-false (search "SPECTACL::" find-definition-form))
+    (is-false (search "SPECTACL::" apropos-form))
+    (is (search "COMMON-LISP-USER::REMOTE-FUNCTION" signature-form))
+    (is (search "COMMON-LISP-USER::RESOLVE-SYMBOL" find-definition-form))))
+
 (test eval-command-prints-output-and-value
   (multiple-value-bind (exit-code stdout stderr)
       (call-main-with-stub

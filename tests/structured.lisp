@@ -209,7 +209,7 @@
         (is (search "(IF NIL" default-form))
         (is (search "MACROEXPAND-1" default-form))
         (is (search "(IF T" all-form))
-        (is (search "MACROEXPAND SPECTACL::FORM" all-form))))))
+        (is (search "MACROEXPAND COMMON-LISP-USER::FORM" all-form))))))
 
 (test find-variable-refs-command-renders-records-and-mode
   (let (captured-form)
@@ -247,6 +247,22 @@
     (is (string= "" stdout))
     (is (search "Variable xref support is not available" stderr))))
 
+(test structured-query-forms-avoid-read-time-package-dependencies
+  (let ((list-packages-form (spectacl::make-list-packages-form))
+        (macroexpand-form (spectacl::make-macroexpand-form "(when ready (work))" nil))
+        (symbol-info-form (spectacl::make-symbol-info-form "alpha" "CL-USER"))
+        (loaded-systems-form (spectacl::make-loaded-systems-form)))
+    (is-false (search "ASDF:" list-packages-form))
+    (is-false (search "SB-MOP:" list-packages-form))
+    (is-false (search "ASDF:" macroexpand-form))
+    (is-false (search "SB-MOP:" macroexpand-form))
+    (is-false (search "ASDF:" symbol-info-form))
+    (is-false (search "SB-MOP:" symbol-info-form))
+    (is-false (search "ASDF:" loaded-systems-form))
+    (is-false (search "SB-MOP:" loaded-systems-form))
+    (is (search "\"ASDF\"" loaded-systems-form))
+    (is (search "\"SB-MOP\"" symbol-info-form))))
+
 (test list-packages-command-renders-property-lists
   (multiple-value-bind (exit-code stdout stderr)
       (call-main-with-stub
@@ -266,6 +282,17 @@
                  '(:package "MY-PACKAGE" :nicknames ("MP")))
          stdout))
     (is (string= "" stderr))))
+
+(test loaded-systems-command-asdf-gap-is-runtime-error
+  (multiple-value-bind (exit-code stdout stderr)
+      (call-main-with-stub
+       '("loaded-systems")
+       (lambda (host port form &key package-name)
+         (declare (ignore host port form package-name))
+         (values "" (make-printed-response :status :asdf-not-available) '())))
+    (is (= 1 exit-code))
+    (is (string= "" stdout))
+    (is (search "ASDF is not available in the connected image" stderr))))
 
 (test loaded-systems-command-renders-property-lists
   (multiple-value-bind (exit-code stdout stderr)

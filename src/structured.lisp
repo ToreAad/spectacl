@@ -36,11 +36,27 @@
 
 (defun make-structured-query-form (body-form)
   (remote-helper-form
-   `(labels ((call-runtime-function (package-name symbol-name &rest arguments)
+   `(labels ((runtime-function (package-name symbol-name)
                (let* ((package (find-package package-name))
                       (symbol (and package (find-symbol symbol-name package))))
-                 (when (and symbol (fboundp symbol))
-                   (apply (symbol-function symbol) arguments))))
+                 (and symbol
+                      (fboundp symbol)
+                      (symbol-function symbol))))
+             (call-runtime-function (package-name symbol-name &rest arguments)
+               (let ((function (runtime-function package-name symbol-name)))
+                 (when function
+                   (apply function arguments))))
+             (runtime-class (package-name symbol-name)
+               (let* ((package (find-package package-name))
+                      (symbol (and package (find-symbol symbol-name package))))
+                 (and symbol
+                      (find-class symbol nil))))
+             (runtime-typep (object package-name symbol-name)
+               (let ((class (runtime-class package-name symbol-name)))
+                 (and class
+                      (typep object class))))
+             (call-mop-function (symbol-name &rest arguments)
+               (apply #'call-runtime-function "SB-MOP" symbol-name arguments))
              (bounded-value (value)
                (let ((*print-length* ,+structured-value-print-length+)
                      (*print-level* ,+structured-value-print-level+)
@@ -102,7 +118,8 @@
                  (symbol (symbol-name thing))
                  (string thing)))
              (class-name-string (class)
-               (let ((name (ignore-errors (sb-mop:class-name class))))
+               (let ((name (ignore-errors
+                             (call-mop-function "CLASS-NAME" class))))
                  (typecase name
                    (symbol (symbol-name name))
                    (t (prin1-to-string name)))))
@@ -110,16 +127,17 @@
                (cond
                  ((typep specializer 'class)
                   (class-name-string specializer))
-                 ((and (find-symbol "EQL-SPECIALIZER" "SB-MOP")
-                       (find-symbol "EQL-SPECIALIZER-OBJECT" "SB-MOP")
-                       (typep specializer
-                              (find-symbol "EQL-SPECIALIZER" "SB-MOP")))
+                 ((and (runtime-class "SB-MOP" "EQL-SPECIALIZER")
+                       (runtime-function "SB-MOP" "EQL-SPECIALIZER-OBJECT")
+                       (runtime-typep specializer
+                                      "SB-MOP"
+                                      "EQL-SPECIALIZER"))
                   (format nil "(EQL ~A)"
                           (prin1-to-string
                            (bounded-value
-                            (funcall
-                             (symbol-function
-                              (find-symbol "EQL-SPECIALIZER-OBJECT" "SB-MOP"))
+                            (call-runtime-function
+                             "SB-MOP"
+                             "EQL-SPECIALIZER-OBJECT"
                              specializer)))))
                  (t
                   (prin1-to-string specializer))))
@@ -170,11 +188,17 @@
              (method-record (generic-name method)
                (list :generic-function generic-name
                      :qualifiers (mapcar #'bare-symbol-name
-                                         (sb-mop:method-qualifiers method))
+                                         (or (call-mop-function "METHOD-QUALIFIERS"
+                                                                method)
+                                             '()))
                      :specializers (mapcar #'specializer-name
-                                           (sb-mop:method-specializers method))
+                                           (or (call-mop-function "METHOD-SPECIALIZERS"
+                                                                  method)
+                                               '()))
                      :lambda-list (prin1-to-string
-                                   (sb-mop:method-lambda-list method))
+                                   (or (call-mop-function "METHOD-LAMBDA-LIST"
+                                                          method)
+                                       '()))
                      :raw-source
                      (normalize-definition-source
                       (ignore-errors
@@ -182,13 +206,21 @@
                                                "FIND-DEFINITION-SOURCE"
                                                method)))))
              (slot-record (slot)
-               (list :slot (symbol-name (sb-mop:slot-definition-name slot))
+               (list :slot (symbol-name
+                            (or (call-mop-function "SLOT-DEFINITION-NAME" slot)
+                                (error "Missing slot definition name")))
                      :initargs (mapcar #'prin1-to-string
-                                       (sb-mop:slot-definition-initargs slot))
+                                       (or (call-mop-function "SLOT-DEFINITION-INITARGS"
+                                                              slot)
+                                           '()))
                      :readers (mapcar #'bare-symbol-name
-                                      (sb-mop:slot-definition-readers slot))
+                                      (or (call-mop-function "SLOT-DEFINITION-READERS"
+                                                             slot)
+                                          '()))
                      :writers (mapcar #'bare-symbol-name
-                                      (sb-mop:slot-definition-writers slot))))
+                                      (or (call-mop-function "SLOT-DEFINITION-WRITERS"
+                                                             slot)
+                                          '()))))
              (string-whitespace-p (character)
                (member character '(#\Space #\Tab #\Newline #\Return #\Page)))
              (parse-single-form-string (text)
@@ -344,8 +376,9 @@
                  :records
                  (sort (mapcar (lambda (method)
                                  (method-record generic-name method))
-                               (sb-mop:generic-function-methods
-                                (symbol-function resolved-symbol)))
+                               (or (call-mop-function "GENERIC-FUNCTION-METHODS"
+                                                      (symbol-function resolved-symbol))
+                                   '()))
                        #'string<
                        :key (lambda (record)
                               (format nil "~{~A~^|~}:~{~A~^|~}"
@@ -367,8 +400,9 @@
                :records
                (cons (list :class (canonical-symbol-name resolved-symbol)
                            :superclasses (mapcar #'class-name-string
-                                                 (sb-mop:class-direct-superclasses
-                                                  class))
+                                                 (or (call-mop-function "CLASS-DIRECT-SUPERCLASSES"
+                                                                        class)
+                                                     '()))
                            :documentation
                            (ignore-errors (documentation resolved-symbol 'type))
                            :raw-source
@@ -378,7 +412,9 @@
                                                      "FIND-DEFINITION-SOURCE"
                                                      class))))
                      (mapcar #'slot-record
-                             (sb-mop:class-direct-slots class)))))))))
+                             (or (call-mop-function "CLASS-DIRECT-SLOTS"
+                                                    class)
+                                 '())))))))))
 
 (defun make-macroexpand-form (form-text all-p)
   (make-structured-query-form
@@ -438,27 +474,39 @@
 
 (defun make-loaded-systems-form ()
   (make-structured-query-form
-   `(let ((records '()))
-      (asdf:map-systems
-       (lambda (system)
-         (push (list :system (asdf:component-name system)
-                     :loaded (if (ignore-errors
-                                   (asdf:component-loaded-p system))
-                                 t
-                                 nil)
-                     :pathname (let ((pathname (ignore-errors
-                                                 (asdf:system-source-file
-                                                  system))))
-                                 (and pathname (namestring pathname))))
-               records)))
-      (list :status :ok
-            :records
-            (sort (remove-duplicates records
-                                     :test #'string=
-                                     :key (lambda (record)
-                                            (getf record :system)))
-                  #'string<
-                  :key (lambda (record) (getf record :system)))))))
+   `(let ((records '())
+          (map-systems (runtime-function "ASDF" "MAP-SYSTEMS")))
+      (if (null map-systems)
+          '(:status :asdf-not-available)
+          (progn
+            (funcall map-systems
+                     (lambda (system)
+                       (push (list :system (call-runtime-function
+                                            "ASDF"
+                                            "COMPONENT-NAME"
+                                            system)
+                                   :loaded (if (ignore-errors
+                                                 (call-runtime-function
+                                                  "ASDF"
+                                                  "COMPONENT-LOADED-P"
+                                                  system))
+                                               t
+                                               nil)
+                                   :pathname (let ((pathname (ignore-errors
+                                                               (call-runtime-function
+                                                                "ASDF"
+                                                                "SYSTEM-SOURCE-FILE"
+                                                                system))))
+                                               (and pathname (namestring pathname))))
+                             records)))
+            (list :status :ok
+                  :records
+                  (sort (remove-duplicates records
+                                           :test #'string=
+                                           :key (lambda (record)
+                                                  (getf record :system)))
+                        #'string<
+                        :key (lambda (record) (getf record :system)))))))))
 
 (defun handle-symbol-info-command (context)
   (let* ((arguments (require-exact-command-arguments context 1
@@ -589,6 +637,8 @@
       (:ok
        (emit-printed-objects
         (normalize-structured-records (getf response :records))))
+      (:asdf-not-available
+       (signal-runtime-error "ASDF is not available in the connected image"))
       (t
        (signal-runtime-error "Unexpected loaded-systems response: ~S"
                              response)))))
