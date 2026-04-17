@@ -62,73 +62,72 @@
     (and (>= (length stdout) (length prefix))
          (string= prefix stdout :end2 (length prefix))
          (or (= (length stdout) (length prefix))
-             (member (char stdout (length prefix))
-                     '(#\Space #\Newline))))))
+              (member (char stdout (length prefix))
+                      '(#\Space #\Newline))))))
+
+(defun smoketest-command-arguments (&rest arguments)
+  (append (list "--host" *smoketest-host*
+                "--port" (port-string))
+          arguments))
+
+(defun assert-temp-function-value (label call-form expected)
+  (assert-cli-success
+   label
+   (smoketest-command-arguments "eval" call-form)
+   (lambda (stdout)
+     (numeric-stdout-prefix-p stdout expected))))
+
+(defun assert-temp-definition-location (label canonical-symbol path-string)
+  (assert-cli-success
+   label
+   (smoketest-command-arguments "find-definition" canonical-symbol)
+   (lambda (stdout)
+     (string-contains-all-p stdout (list path-string ":")))))
+
+(defun run-recompile-file-smoke-phase (path-string function-name canonical-symbol call-form)
+  (write-smoke-source path-string function-name 7)
+  (assert-cli-success
+   "Recompile-file command"
+   (smoketest-command-arguments "recompile-file" path-string)
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            (list "Compiled and loaded"
+                                  path-string))))
+  (assert-temp-function-value "Eval temp function after recompile-file" call-form 7)
+  (assert-temp-definition-location "Find-definition temp function after recompile-file"
+                                   canonical-symbol
+                                   path-string))
+
+(defun run-recompile-symbol-smoke-phase (path-string function-name canonical-symbol call-form)
+  (write-smoke-source path-string function-name 9)
+  (assert-cli-success
+   "Recompile command"
+   (smoketest-command-arguments "recompile" canonical-symbol)
+   (lambda (stdout)
+     (search (format nil "Recompiled ~A" canonical-symbol) stdout)))
+  (assert-temp-function-value "Eval temp function after recompile" call-form 9)
+  (assert-temp-definition-location "Find-definition temp function after recompile"
+                                   canonical-symbol
+                                   path-string))
 
 (defun run-recompile-workflow-smoke-test ()
   (let* ((path (make-temp-source-path))
          (function-name (format nil "spectacl-smoketest-~A"
-                                (string-downcase (symbol-name (gensym "FN-")))))
+                                 (string-downcase (symbol-name (gensym "FN-")))))
          (canonical-symbol (format nil "COMMON-LISP-USER::~A"
                                    (string-upcase function-name)))
          (call-form (format nil "(~A)" function-name))
          (path-string (namestring path)))
     (unwind-protect
          (progn
-           (write-smoke-source path function-name 7)
-           (assert-cli-success
-            "Recompile-file command"
-            (list "--host" *smoketest-host*
-                  "--port" (port-string)
-                  "recompile-file"
-                  path-string)
-            (lambda (stdout)
-              (string-contains-all-p stdout
-                                     (list "Compiled and loaded"
-                                           path-string))))
-           (assert-cli-success
-            "Eval temp function after recompile-file"
-            (list "--host" *smoketest-host*
-                  "--port" (port-string)
-                  "eval"
-                  call-form)
-            (lambda (stdout)
-              (numeric-stdout-prefix-p stdout 7)))
-           (assert-cli-success
-            "Find-definition temp function after recompile-file"
-            (list "--host" *smoketest-host*
-                  "--port" (port-string)
-                  "find-definition"
-                  canonical-symbol)
-            (lambda (stdout)
-              (string-contains-all-p stdout
-                                     (list path-string ":"))))
-           (write-smoke-source path function-name 9)
-           (assert-cli-success
-            "Recompile command"
-            (list "--host" *smoketest-host*
-                  "--port" (port-string)
-                  "recompile"
-                  canonical-symbol)
-            (lambda (stdout)
-              (search (format nil "Recompiled ~A" canonical-symbol) stdout)))
-           (assert-cli-success
-            "Eval temp function after recompile"
-            (list "--host" *smoketest-host*
-                  "--port" (port-string)
-                  "eval"
-                  call-form)
-            (lambda (stdout)
-              (numeric-stdout-prefix-p stdout 9)))
-           (assert-cli-success
-            "Find-definition temp function after recompile"
-            (list "--host" *smoketest-host*
-                  "--port" (port-string)
-                  "find-definition"
-                  canonical-symbol)
-            (lambda (stdout)
-              (string-contains-all-p stdout
-                                     (list path-string ":")))))
+           (run-recompile-file-smoke-phase path-string
+                                           function-name
+                                           canonical-symbol
+                                           call-form)
+           (run-recompile-symbol-smoke-phase path-string
+                                             function-name
+                                             canonical-symbol
+                                             call-form))
       (when (probe-file path)
         (delete-file path)))))
 

@@ -135,41 +135,51 @@
                              (compilation-note-summary (getf response :notes))))))
     (signal-runtime-error "~{~A~^~%~}" lines)))
 
+(defun handle-recompile-response (target response success-message)
+  (case (normalize-response-status response)
+    (:ok
+     (emit-compilation-success success-message (getf response :notes)))
+    (:compile-failed
+     (signal-compilation-failure target response))
+    (:load-failed
+     (signal-load-failure target response))
+    (t
+     (signal-runtime-error "Unexpected recompile response: ~S" response))))
+
+(defun handle-recompile-target-status (status symbol-name target)
+  (case status
+    (:symbol-not-found
+     (emit-text "Symbol not found"))
+    (:no-source-location
+     (emit-text (format nil "No source location for ~A" symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected recompile target response: ~S" target))))
+
+(defun recompile-target-symbol (context target)
+  (multiple-value-bind (source-file offset line column content start end form-text)
+      (source-form-data-at-location (getf target :location))
+    (declare (ignore content start end))
+    (handle-recompile-response
+     (getf target :symbol)
+     (execute-query-form context
+                         (make-recompile-form form-text
+                                              source-file
+                                              offset
+                                              line
+                                              column))
+     (format nil "Recompiled ~A" (getf target :symbol)))))
+
 (defun handle-recompile-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "recompile <symbol>"))
          (symbol-name (first arguments))
          (target (execute-query-form context
-                                     (make-source-location-target-form symbol-name
-                                                                       (cli-context-package context)))))
-    (case (normalize-response-status target)
-      (:ok
-       (multiple-value-bind (source-file offset line column content start end form-text)
-           (source-form-data-at-location (getf target :location))
-         (declare (ignore content start end))
-         (let ((response (execute-query-form context
-                                             (make-recompile-form form-text
-                                                                  source-file
-                                                                  offset
-                                                                  line
-                                                                  column))))
-           (case (normalize-response-status response)
-             (:ok
-              (emit-compilation-success
-               (format nil "Recompiled ~A" (getf target :symbol))
-               (getf response :notes)))
-             (:compile-failed
-              (signal-compilation-failure (getf target :symbol) response))
-             (:load-failed
-              (signal-load-failure (getf target :symbol) response))
-             (t
-              (signal-runtime-error "Unexpected recompile response: ~S"
-                                    response))))))
-      (:symbol-not-found
-       (emit-text "Symbol not found"))
-      (:no-source-location
-       (emit-text (format nil "No source location for ~A" symbol-name)))
-      (t
-       (signal-runtime-error "Unexpected recompile target response: ~S" target)))))
+                                      (make-source-location-target-form symbol-name
+                                                                        (cli-context-package context)))))
+    (if (eq (normalize-response-status target) :ok)
+        (recompile-target-symbol context target)
+        (handle-recompile-target-status (normalize-response-status target)
+                                        symbol-name
+                                        target))))
 
 (defun handle-recompile-file-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "recompile-file <file>"))
@@ -177,17 +187,9 @@
          (resolved-path (resolve-existing-source-file input-path))
          (response (execute-query-form context
                                        (make-recompile-file-form resolved-path))))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-compilation-success
-        (format nil "Compiled and loaded ~A" input-path)
-        (getf response :notes)))
-      (:compile-failed
-       (signal-compilation-failure input-path response))
-      (:load-failed
-       (signal-load-failure input-path response))
-      (t
-       (signal-runtime-error "Unexpected recompile-file response: ~S" response)))))
+    (handle-recompile-response input-path
+                               response
+                               (format nil "Compiled and loaded ~A" input-path))))
 
 (register-command "recompile" #'handle-recompile-command :description "recompile a single definition")
 (register-command "recompile-file" #'handle-recompile-file-command :description "recompile and reload a file")

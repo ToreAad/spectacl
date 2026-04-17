@@ -66,98 +66,127 @@
                          (setf (gethash node symbol-cache)
                                (intern (symbol-name node) target-package))))))
                  (t
-                  node))))
+                   node))))
       (sanitize form))))
+
+(defun remote-helper-remote-function-definition ()
+  '(remote-function (package-name symbol-name)
+    (let* ((package (find-package package-name))
+           (symbol (and package (find-symbol symbol-name package))))
+      (unless (and symbol (fboundp symbol))
+        (error "Missing remote function ~A:~A" package-name symbol-name))
+      (symbol-function symbol))))
+
+(defun remote-helper-call-remote-definition ()
+  '(call-remote (package-name symbol-name &rest arguments)
+    (apply (remote-function package-name symbol-name) arguments)))
+
+(defun remote-helper-resolve-package-definition ()
+  '(resolve-package (package-name)
+    (and package-name (find-package (string-upcase package-name)))))
+
+(defun remote-helper-resolve-symbol-definition ()
+  '(resolve-symbol (name default-package-name)
+    (let ((double-colon (search "::" name))
+          (single-colon (position #\: name)))
+      (cond
+        (double-colon
+         (let ((package (resolve-package (subseq name 0 double-colon))))
+           (and package
+                (find-symbol (string-upcase (subseq name (+ double-colon 2)))
+                             package))))
+        (single-colon
+         (let ((package (resolve-package (subseq name 0 single-colon))))
+           (and package
+                (find-symbol (string-upcase (subseq name (1+ single-colon)))
+                             package))))
+        (t
+         (let ((package (resolve-package default-package-name)))
+           (and package
+                (find-symbol (string-upcase name) package))))))))
+
+(defun remote-helper-canonical-symbol-name-definition ()
+  '(canonical-symbol-name (symbol)
+    (let ((package (symbol-package symbol)))
+      (if (null package)
+          (symbol-name symbol)
+          (multiple-value-bind (present status)
+              (find-symbol (symbol-name symbol) package)
+            (declare (ignore present))
+            (format nil "~A~A~A"
+                    (package-name package)
+                    (if (eq status :external) ":" "::")
+                    (symbol-name symbol)))))))
+
+(defun remote-helper-location-file-name-definition ()
+  '(location-file-name (location)
+    (let ((buffer (second location)))
+      (cond
+        ((and (consp buffer) (eq (first buffer) :file))
+         (second buffer))
+        ((and (consp buffer) (eq (first buffer) :buffer-and-file))
+         (third buffer))
+        (t
+         nil)))))
+
+(defun remote-helper-location-offset-definition ()
+  '(location-offset (location)
+    (let ((position (third location)))
+      (cond
+        ((and (consp position) (eq (first position) :position))
+         (second position))
+        ((listp position)
+         (second (assoc :position position)))
+        (t
+         nil)))))
+
+(defun remote-helper-location-to-string-definition ()
+  '(location-to-string (location)
+    (let ((file-name (and (consp location) (location-file-name location)))
+          (offset (and (consp location) (location-offset location))))
+      (when file-name
+        (if offset
+            (format nil "~A:~D" file-name offset)
+            file-name)))))
+
+(defun remote-helper-definition-locations-definition ()
+  '(definition-locations (symbol)
+    (let ((definitions (call-remote "SLYNK"
+                                    "FIND-DEFINITIONS-FOR-EMACS"
+                                    (canonical-symbol-name symbol))))
+      (remove nil
+              (mapcar (lambda (entry) (location-to-string (second entry)))
+                      definitions)))))
+
+(defun remote-helper-xref-references-definition ()
+  '(xref-references (symbol)
+    (let ((xrefs (call-remote "SLYNK"
+                              "XREF"
+                              :calls
+                              (canonical-symbol-name symbol))))
+      (if (eq xrefs :not-implemented)
+          :not-implemented
+          (mapcar (lambda (entry)
+                    (cons (first entry)
+                          (location-to-string (second entry))))
+                  xrefs)))))
+
+(defun remote-helper-definitions ()
+  (list (remote-helper-remote-function-definition)
+        (remote-helper-call-remote-definition)
+        (remote-helper-resolve-package-definition)
+        (remote-helper-resolve-symbol-definition)
+        (remote-helper-canonical-symbol-name-definition)
+        (remote-helper-location-file-name-definition)
+        (remote-helper-location-offset-definition)
+        (remote-helper-location-to-string-definition)
+        (remote-helper-definition-locations-definition)
+        (remote-helper-xref-references-definition)))
 
 (defun remote-helper-form (body-form)
   (prin1-to-string
    (sanitize-remote-form
-    `(labels ((remote-function (package-name symbol-name)
-                (let* ((package (find-package package-name))
-                       (symbol (and package (find-symbol symbol-name package))))
-                  (unless (and symbol (fboundp symbol))
-                    (error "Missing remote function ~A:~A" package-name symbol-name))
-                  (symbol-function symbol)))
-              (call-remote (package-name symbol-name &rest arguments)
-                (apply (remote-function package-name symbol-name) arguments))
-              (resolve-package (package-name)
-                (and package-name (find-package (string-upcase package-name))))
-              (resolve-symbol (name default-package-name)
-                (let ((double-colon (search "::" name))
-                      (single-colon (position #\: name)))
-                  (cond
-                    (double-colon
-                     (let ((package (resolve-package (subseq name 0 double-colon))))
-                       (and package
-                            (find-symbol (string-upcase (subseq name (+ double-colon 2)))
-                                         package))))
-                    (single-colon
-                     (let ((package (resolve-package (subseq name 0 single-colon))))
-                       (and package
-                            (find-symbol (string-upcase (subseq name (1+ single-colon)))
-                                         package))))
-                    (t
-                     (let ((package (resolve-package default-package-name)))
-                       (and package
-                            (find-symbol (string-upcase name) package)))))))
-              (canonical-symbol-name (symbol)
-                (let ((package (symbol-package symbol)))
-                  (cond
-                    ((null package)
-                     (symbol-name symbol))
-                    (t
-                     (multiple-value-bind (present status)
-                         (find-symbol (symbol-name symbol) package)
-                       (declare (ignore present))
-                       (format nil "~A~A~A"
-                               (package-name package)
-                               (if (eq status :external) ":" "::")
-                               (symbol-name symbol)))))))
-              (location-file-name (location)
-                (let ((buffer (second location)))
-                  (cond
-                    ((and (consp buffer) (eq (first buffer) :file))
-                     (second buffer))
-                    ((and (consp buffer) (eq (first buffer) :buffer-and-file))
-                     (third buffer))
-                    (t
-                     nil))))
-              (location-offset (location)
-                (let ((position (third location)))
-                  (cond
-                    ((and (consp position) (eq (first position) :position))
-                     (second position))
-                    ((listp position)
-                     (second (assoc :position position)))
-                    (t
-                     nil))))
-              (location-to-string (location)
-                (let ((file-name (and (consp location) (location-file-name location)))
-                      (offset (and (consp location) (location-offset location))))
-                  (when file-name
-                    (if offset
-                        (format nil "~A:~D" file-name offset)
-                        file-name))))
-              (definition-locations (symbol)
-                (let ((definitions (call-remote "SLYNK"
-                                                "FIND-DEFINITIONS-FOR-EMACS"
-                                                (canonical-symbol-name symbol))))
-                  (remove nil
-                          (mapcar (lambda (entry) (location-to-string (second entry)))
-                                  definitions))))
-              (xref-references (symbol)
-                (let ((xrefs (call-remote "SLYNK"
-                                          "XREF"
-                                          :calls
-                                          (canonical-symbol-name symbol))))
-                  (cond
-                    ((eq xrefs :not-implemented)
-                     :not-implemented)
-                    (t
-                     (mapcar (lambda (entry)
-                               (cons (first entry)
-                                     (location-to-string (second entry))))
-                             xrefs))))))
+    `(labels ,(remote-helper-definitions)
        ,body-form))))
 
 (defun make-symbol-query-form (symbol-name default-package body-form)
@@ -274,6 +303,15 @@
               (format nil "~S" (cdr reference))
               "NIL")))
 
+(defun emit-definition-location (symbol-name locations)
+  (let ((location (first locations)))
+    (if location
+        (emit-text location)
+        (emit-text (format nil "No source location for ~A" symbol-name)))))
+
+(defun render-reference-lines (references)
+  (mapcar #'render-reference (sort-references references)))
+
 (defun handle-signature-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "signature <symbol>"))
          (symbol-name (first arguments))
@@ -338,14 +376,11 @@
                                                                   (cli-context-package context)))))
     (case (normalize-response-status response)
       (:ok
-       (let ((location (first (getf response :locations))))
-         (if location
-             (emit-text location)
-             (emit-text (format nil "No source location for ~A" symbol-name)))))
+       (emit-definition-location symbol-name (getf response :locations)))
       (:symbol-not-found
        (emit-text "Symbol not found"))
       (t
-       (signal-runtime-error "Unexpected find-definition response: ~S" response)))))
+        (signal-runtime-error "Unexpected find-definition response: ~S" response)))))
 
 (defun handle-find-refs-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "find-refs <symbol>"))
@@ -355,8 +390,7 @@
                                                             (cli-context-package context)))))
     (case (normalize-response-status response)
       (:ok
-       (emit-lines (mapcar #'render-reference
-                           (sort-references (getf response :references)))))
+       (emit-lines (render-reference-lines (getf response :references))))
       (:symbol-not-found
        (emit-text "Symbol not found"))
       (:xref-not-implemented
@@ -384,23 +418,34 @@
               (string-downcase (symbol-name name))
               offset)))))
 
+(defun push-top-level-definition-entry (form offset entries)
+  (let ((entry (top-level-definition-entry form offset)))
+    (if entry
+        (cons entry entries)
+        entries)))
+
+(defun read-top-level-definition-form (content offset)
+  (multiple-value-bind (form next-offset)
+      (read-from-string content nil +list-symbols-eof+ :start offset)
+    (values form next-offset (eq form +list-symbols-eof+))))
+
+(defun collect-top-level-symbol-entries (content)
+  (let ((offset 0)
+        (entries '()))
+    (loop
+      (setf offset (skip-insignificant-content content offset))
+      (when (>= offset (length content))
+        (return (nreverse entries)))
+      (multiple-value-bind (form next-offset eof-p)
+          (read-top-level-definition-form content offset)
+        (when eof-p
+          (return (nreverse entries)))
+        (setf entries (push-top-level-definition-entry form offset entries))
+        (setf offset next-offset)))))
+
 (defun collect-top-level-symbols (file-path)
   (handler-case
-      (let ((content (uiop:read-file-string file-path))
-            (offset 0)
-            (entries '()))
-        (loop
-          (setf offset (skip-insignificant-content content offset))
-          (when (>= offset (length content))
-            (return (nreverse entries)))
-          (multiple-value-bind (form next-offset)
-              (read-from-string content nil +list-symbols-eof+ :start offset)
-            (when (eq form +list-symbols-eof+)
-              (return (nreverse entries)))
-            (let ((entry (top-level-definition-entry form offset)))
-              (when entry
-                (push entry entries)))
-            (setf offset next-offset))))
+      (collect-top-level-symbol-entries (uiop:read-file-string file-path))
     (error (condition)
       (signal-runtime-error "Unable to read source file ~A: ~A" file-path condition))))
 

@@ -108,7 +108,35 @@
       (t
        (string #\Newline)))))
 
-(defun scan-top-level-form-end (content start-index location-string)
+(defun scan-form-error (location-string)
+  (signal-runtime-error "Unable to scan top-level form at ~A" location-string))
+
+(defun scan-form-pair-p (content index limit first second)
+  (and (< (1+ index) limit)
+       (char= (char content index) first)
+       (char= (char content (1+ index)) second)))
+
+(defun scan-string-state (character escaped)
+  (cond
+    (escaped
+     (values t nil))
+    ((char= character #\\)
+     (values t t))
+    ((char= character #\")
+     (values nil nil))
+    (t
+     (values t nil))))
+
+(defun scan-block-comment-state (content index limit depth)
+  (cond
+    ((scan-form-pair-p content index limit #\# #\|)
+     (values (+ index 2) (1+ depth)))
+    ((scan-form-pair-p content index limit #\| #\#)
+     (values (+ index 2) (1- depth)))
+    (t
+     (values (1+ index) depth))))
+
+(defun scan-top-level-form-body (content start-index location-string)
   (let ((limit (length content))
         (index start-index)
         (depth 0)
@@ -117,94 +145,95 @@
         (line-comment nil)
         (block-comment-depth 0)
         (opened-list nil))
-    (unless (< start-index limit)
-      (signal-runtime-error "Malformed source location: ~A" location-string))
-    (unless (char= (char content start-index) #\()
-      (signal-runtime-error "Unable to scan top-level form at ~A" location-string))
     (loop while (< index limit)
           for character = (char content index)
           do (cond
                (line-comment
-                (when (char= character #\Newline)
-                  (setf line-comment nil))
-                (incf index))
-               (in-string
-                (cond
-                  (escaped
-                   (setf escaped nil))
-                  ((char= character #\\)
-                   (setf escaped t))
-                  ((char= character #\")
-                   (setf in-string nil)))
-                (incf index))
-               ((plusp block-comment-depth)
-                (cond
-                  ((and (< (1+ index) limit)
-                        (char= character #\#)
-                        (char= (char content (1+ index)) #\|))
-                   (incf block-comment-depth)
-                   (incf index 2))
-                  ((and (< (1+ index) limit)
-                        (char= character #\|)
-                        (char= (char content (1+ index)) #\#))
-                   (decf block-comment-depth)
-                   (incf index 2))
-                  (t
-                   (incf index))))
-               ((char= character #\;)
-                (setf line-comment t)
-                (incf index))
-               ((and (< (1+ index) limit)
-                     (char= character #\#)
-                     (char= (char content (1+ index)) #\|))
-                (setf block-comment-depth 1)
-                (incf index 2))
-               ((char= character #\")
-                (setf in-string t)
-                (incf index))
+                 (when (char= character #\Newline)
+                   (setf line-comment nil))
+                 (incf index))
+                (in-string
+                 (multiple-value-setq (in-string escaped)
+                   (scan-string-state character escaped))
+                 (incf index))
+                ((plusp block-comment-depth)
+                 (multiple-value-setq (index block-comment-depth)
+                   (scan-block-comment-state
+                    content index limit block-comment-depth)))
+                ((char= character #\;)
+                 (setf line-comment t)
+                 (incf index))
+                ((scan-form-pair-p content index limit #\# #\|)
+                 (setf block-comment-depth 1)
+                 (incf index 2))
+                ((char= character #\")
+                 (setf in-string t)
+                 (incf index))
                ((char= character #\()
-                (setf opened-list t)
-                (incf depth)
-                (incf index))
-               ((char= character #\))
-                (unless opened-list
-                  (signal-runtime-error "Unable to scan top-level form at ~A"
-                                        location-string))
-                (decf depth)
-                (incf index)
-                (when (zerop depth)
-                  (return index)))
-               (t
-                (incf index)))
+                 (setf opened-list t)
+                 (incf depth)
+                 (incf index))
+                ((char= character #\))
+                 (unless opened-list
+                   (scan-form-error location-string))
+                 (decf depth)
+                 (incf index)
+                 (when (zerop depth)
+                   (return index)))
+                (t
+                 (incf index)))
           finally
-             (signal-runtime-error "Unable to scan top-level form at ~A"
-                                   location-string))))
+             (scan-form-error location-string))))
+
+(defun scan-top-level-form-end (content start-index location-string)
+  (let ((limit (length content)))
+    (unless (< start-index limit)
+      (signal-runtime-error "Malformed source location: ~A" location-string))
+    (unless (char= (char content start-index) #\()
+      (scan-form-error location-string))
+    (scan-top-level-form-body content start-index location-string)))
+(defun read-source-file-string (file-name location-string)
+  (handler-case
+      (uiop:read-file-string file-name)
+    (error (condition)
+      (signal-runtime-error "Unable to read top-level form at ~A: ~A"
+                            location-string
+                            condition))))
+
+(defun source-form-values (file-name content start end)
+  (multiple-value-bind (line column)
+      (line-column-for-index content start)
+    (values file-name
+            (1+ start)
+            line
+            column
+            content
+            start
+            end
+            (subseq content start end))))
 
 (defun source-form-data-at-location (location-string)
   (multiple-value-bind (file-name raw-offset)
       (parse-file-offset location-string)
-    (let ((content
-            (handler-case
-                (uiop:read-file-string file-name)
-              (error (condition)
-                (signal-runtime-error "Unable to read top-level form at ~A: ~A"
-                                      location-string
-                                      condition)))))
+    (let ((content (read-source-file-string file-name location-string)))
       (let* ((anchor (local-source-index raw-offset))
              (start (skip-insignificant-content content anchor)))
         (when (>= start (length content))
           (signal-runtime-error "Malformed source location: ~A" location-string))
         (let ((end (scan-top-level-form-end content start location-string)))
-          (multiple-value-bind (line column)
-              (line-column-for-index content start)
-            (values file-name
-                    (1+ start)
-                    line
-                    column
-                    content
-                    start
-                    end
-                    (subseq content start end))))))))
+          (source-form-values file-name content start end))))))
+
+(defun ensure-single-top-level-form (form input-path)
+  (when (eq form +single-form-eof+)
+    (signal-runtime-error "New form file ~A does not contain a top-level form"
+                          input-path)))
+
+(defun ensure-single-top-level-form-tail (content start next-offset input-path)
+  (let ((tail (skip-insignificant-content content next-offset)))
+    (unless (>= tail (length content))
+      (signal-runtime-error "New form file ~A must contain exactly one top-level form"
+                            input-path))
+    (subseq content start next-offset)))
 
 (defun read-single-top-level-form-file (input-path)
   (let* ((resolved-path (resolve-existing-source-file input-path))
@@ -216,15 +245,8 @@
     (handler-case
         (multiple-value-bind (form next-offset)
             (read-from-string content nil +single-form-eof+ :start start)
-          (declare (ignore form))
-          (when (eq form +single-form-eof+)
-            (signal-runtime-error "New form file ~A does not contain a top-level form"
-                                  input-path))
-          (let ((tail (skip-insignificant-content content next-offset)))
-            (unless (>= tail (length content))
-              (signal-runtime-error "New form file ~A must contain exactly one top-level form"
-                                    input-path))
-            (subseq content start next-offset)))
+          (ensure-single-top-level-form form input-path)
+          (ensure-single-top-level-form-tail content start next-offset input-path))
       (spectacl-error (condition)
         (error condition))
       (error (condition)
@@ -251,24 +273,32 @@
         (setf offset next-offset)
         (incf index)))))
 
-(defun definition-source-location-string (source-data)
-  (let ((pathname (getf source-data :pathname))
-        (character-offset (getf source-data :character-offset))
+(defun source-definition-offset-string (pathname source-index)
+  (when source-index
+    (format nil "~A:~D" pathname (1+ source-index))))
+
+(defun source-definition-form-path-index (pathname form-path)
+  (when (and (consp form-path)
+             (integerp (first form-path))
+             (not (minusp (first form-path))))
+    (let ((content (uiop:read-file-string pathname)))
+      (top-level-form-start-by-index content (first form-path)))))
+
+(defun definition-start-index (pathname source-data)
+  (let ((character-offset (getf source-data :character-offset))
         (form-path (getf source-data :form-path)))
+    (cond
+      ((and (integerp character-offset)
+            (not (minusp character-offset)))
+       character-offset)
+      (t
+       (source-definition-form-path-index pathname form-path)))))
+
+(defun definition-source-location-string (source-data)
+  (let ((pathname (getf source-data :pathname)))
     (when pathname
       (handler-case
-          (cond
-            ((and (integerp character-offset)
-                  (not (minusp character-offset)))
-             (format nil "~A:~D" pathname (1+ character-offset)))
-            ((and (consp form-path)
-                  (integerp (first form-path))
-                  (not (minusp (first form-path))))
-             (let* ((content (uiop:read-file-string pathname))
-                    (offset (top-level-form-start-by-index content (first form-path))))
-               (when offset
-                 (format nil "~A:~D" pathname (1+ offset)))))
-            (t
-             nil))
+          (source-definition-offset-string pathname
+                                           (definition-start-index pathname source-data))
         (error ()
           nil)))))

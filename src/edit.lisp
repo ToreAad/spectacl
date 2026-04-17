@@ -137,52 +137,81 @@
     ("insert-after"
      (format nil "Inserted after ~A in ~A" (getf target :symbol) (getf target :file)))))
 
+(defun apply-source-edit-operation (command-name content start end new-form-text newline-style)
+  (ecase command-name
+    ("replace-symbol"
+     (replace-source-form content start end new-form-text))
+    ("insert-before"
+     (insert-source-form-before content start new-form-text newline-style))
+    ("insert-after"
+     (insert-source-form-after content start end new-form-text newline-style))))
+
+(defun finalize-edit-recompile (context edit-message target-symbol updated-content target-start source-file)
+  (let ((response (recompile-response-for-source context
+                                                 updated-content
+                                                 target-start
+                                                 source-file)))
+    (case (normalize-response-status response)
+      (:ok
+       (emit-edit-success edit-message target-symbol response))
+      (:compile-failed
+       (signal-edit-compilation-failure edit-message target-symbol response))
+      (t
+       (signal-runtime-error "Unexpected recompile response: ~S" response)))))
+
+(defun finish-edit-command (context recompile-p edit-message target-symbol updated-content target-start source-file)
+  (write-source-file-string source-file updated-content)
+  (if recompile-p
+      (finalize-edit-recompile context
+                               edit-message
+                               target-symbol
+                               updated-content
+                               target-start
+                               source-file)
+      (emit-text edit-message)))
+
+(defun perform-edit-command (context command-name recompile-p target new-form-file)
+  (multiple-value-bind (source-file offset line column content start end form-text)
+      (source-form-data-at-location (getf target :location))
+    (declare (ignore offset line column form-text))
+    (let* ((new-form-text (read-single-top-level-form-file new-form-file))
+           (newline-style (detect-newline-style content)))
+      (setf (getf target :file) source-file)
+      (multiple-value-bind (updated-content target-start)
+          (apply-source-edit-operation command-name
+                                       content
+                                       start
+                                       end
+                                       new-form-text
+                                       newline-style)
+        (finish-edit-command context
+                             recompile-p
+                             (edit-command-success-message command-name target)
+                             (getf target :symbol)
+                             updated-content
+                             target-start
+                             source-file)))))
+
+(defun handle-edit-target-status (status symbol-name target)
+  (case status
+    (:symbol-not-found
+     (emit-text "Symbol not found"))
+    (:no-source-location
+     (emit-text (format nil "No source location for ~A" symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected edit target response: ~S" target))))
+
 (defun apply-edit-command (context command-name)
   (multiple-value-bind (recompile-p symbol-name new-form-file)
       (parse-edit-command-arguments context command-name)
     (let ((target (execute-query-form context
                                       (make-source-location-target-form symbol-name
                                                                         (cli-context-package context)))))
-      (case (normalize-response-status target)
-        (:ok
-         (multiple-value-bind (source-file offset line column content start end form-text)
-             (source-form-data-at-location (getf target :location))
-           (declare (ignore offset line column form-text))
-           (let* ((new-form-text (read-single-top-level-form-file new-form-file))
-                  (newline-style (detect-newline-style content)))
-             (setf (getf target :file) source-file)
-             (multiple-value-bind (updated-content target-start)
-                 (ecase command-name
-                   ("replace-symbol"
-                    (replace-source-form content start end new-form-text))
-                   ("insert-before"
-                    (insert-source-form-before content start new-form-text newline-style))
-                   ("insert-after"
-                    (insert-source-form-after content start end new-form-text newline-style)))
-               (let ((edit-message (edit-command-success-message command-name target)))
-                 (write-source-file-string source-file updated-content)
-                 (if recompile-p
-                     (let ((response (recompile-response-for-source context
-                                                                    updated-content
-                                                                    target-start
-                                                                    source-file)))
-                       (case (normalize-response-status response)
-                         (:ok
-                          (emit-edit-success edit-message (getf target :symbol) response))
-                         (:compile-failed
-                          (signal-edit-compilation-failure edit-message
-                                                           (getf target :symbol)
-                                                           response))
-                         (t
-                          (signal-runtime-error "Unexpected recompile response: ~S"
-                                                response))))
-                     (emit-text edit-message)))))))
-        (:symbol-not-found
-         (emit-text "Symbol not found"))
-        (:no-source-location
-         (emit-text (format nil "No source location for ~A" symbol-name)))
-        (t
-         (signal-runtime-error "Unexpected edit target response: ~S" target))))))
+      (if (eq (normalize-response-status target) :ok)
+          (perform-edit-command context command-name recompile-p target new-form-file)
+          (handle-edit-target-status (normalize-response-status target)
+                                     symbol-name
+                                     target)))))
 
 (defun handle-replace-symbol-command (context)
   (apply-edit-command context "replace-symbol"))

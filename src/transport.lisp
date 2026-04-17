@@ -40,34 +40,43 @@
          (payload-octets (read-exactly stream payload-length)))
     (octets-to-string payload-octets)))
 
+(defun parse-return-result (message)
+  (cond
+    ((and (>= (length message) 3)
+          (consp (third message)))
+     (third message))
+    ((and (>= (length message) 2)
+          (consp (second message)))
+     (second message))
+    (t
+     nil)))
+
+(defun parse-ok-return-frame (result)
+  (let ((payload (second result)))
+    (when (and (consp payload)
+               (stringp (first payload))
+               (stringp (second payload)))
+      (values :ok
+              (first payload)
+              (second payload)))))
+
+(defun parse-return-frame-values (result)
+  (cond
+    ((null result)
+     (values nil nil nil))
+    ((eq (first result) :ok)
+     (parse-ok-return-frame result))
+    ((eq (first result) :abort)
+     (values :abort nil (prin1-to-string result)))
+    (t
+     (values nil nil nil))))
+
 (defun parse-return-frame (payload)
   (handler-case
       (let ((message (read-from-string payload)))
         (when (and (consp message)
                    (eq (first message) :return))
-          (let ((result (cond
-                          ((and (>= (length message) 3)
-                                (consp (third message)))
-                           (third message))
-                          ((and (>= (length message) 2)
-                                (consp (second message)))
-                           (second message))
-                          (t
-                           nil))))
-            (unless result
-              (return-from parse-return-frame (values nil nil nil)))
-            (cond
-              ((and (eq (first result) :ok)
-                    (consp (second result))
-                    (stringp (first (second result)))
-                    (stringp (second (second result))))
-               (values :ok
-                       (first (second result))
-                       (second (second result))))
-              ((eq (first result) :abort)
-               (values :abort
-                       nil
-                       (prin1-to-string result)))))))
+          (parse-return-frame-values (parse-return-result message))))
     (error ()
       (values nil nil nil))))
 
@@ -78,6 +87,26 @@
     (error (condition)
       (signal-runtime-error "Failed to resolve host ~A: ~A" host condition))))
 
+(defun make-slynk-stream (socket)
+  (sb-bsd-sockets:socket-make-stream socket
+                                     :input t
+                                     :output t
+                                     :element-type '(unsigned-byte 8)
+                                     :buffering :none))
+
+(defun call-with-open-slynk-stream (socket thunk)
+  (let ((stream (make-slynk-stream socket)))
+    (unwind-protect
+         (funcall thunk stream)
+      (close stream))))
+
+(defun signal-slynk-communication-error (host port condition)
+  (signal-runtime-error
+   "Failed to communicate with Slynk at ~A:~D: ~A"
+   host
+   port
+   condition))
+
 (defun call-with-slynk-connection (host port thunk)
   (let ((socket (make-instance 'sb-bsd-sockets:inet-socket
                                :type :stream
@@ -86,21 +115,37 @@
          (handler-case
              (progn
                (sb-bsd-sockets:socket-connect socket (resolve-host-address host) port)
-               (let ((stream (sb-bsd-sockets:socket-make-stream socket
-                                                                :input t
-                                                                :output t
-                                                                :element-type '(unsigned-byte 8)
-                                                                :buffering :none)))
-                 (unwind-protect
-                      (funcall thunk stream)
-                   (close stream))))
-           (error (condition)
-             (signal-runtime-error
-              "Failed to communicate with Slynk at ~A:~D: ~A"
-              host
-              port
-              condition)))
+               (call-with-open-slynk-stream socket thunk))
+            (error (condition)
+              (signal-slynk-communication-error host port condition)))
       (sb-bsd-sockets:socket-close socket))))
+
+(defun finish-slynk-evaluation (value raw-frames)
+  (signal-runtime-error
+   "Slynk evaluation aborted: ~A~%Raw frames:~%~{~A~^~%~}"
+   value
+   (nreverse raw-frames)))
+
+(defun handle-slynk-return-frame (payload raw-frames)
+  (multiple-value-bind (status output value)
+      (parse-return-frame payload)
+    (case status
+      (:ok
+       (values t output value))
+      (:abort
+       (finish-slynk-evaluation value raw-frames))
+      (t
+       (values nil nil nil)))))
+
+(defun read-slynk-response (stream raw-frames)
+  (loop
+    for payload = (read-framed-message stream)
+    do
+       (push payload raw-frames)
+       (multiple-value-bind (done-p output value)
+           (handle-slynk-return-frame payload raw-frames)
+         (when done-p
+           (return (values output value (nreverse raw-frames)))))))
 
 (defun eval-with-slynk (host port form-string &key (package-name +default-package+))
   (let ((request (make-eval-request form-string package-name))
@@ -110,21 +155,8 @@
      port
      (lambda (stream)
        (write-framed-message stream request)
-       (loop
-         for payload = (read-framed-message stream)
-         do
-            (push payload raw-frames)
-            (multiple-value-bind (status output value)
-                (parse-return-frame payload)
-              (case status
-                (:ok
-                 (return-from eval-with-slynk
-                   (values output value (nreverse raw-frames))))
-                (:abort
-                 (signal-runtime-error
-                  "Slynk evaluation aborted: ~A~%Raw frames:~%~{~A~^~%~}"
-                  value
-                  (nreverse raw-frames))))))))
+       (return-from eval-with-slynk
+         (read-slynk-response stream raw-frames))))
     (signal-runtime-error
      "Unable to parse Slynk response. Raw frames:~%~{~A~^~%~}"
      (nreverse raw-frames))))
