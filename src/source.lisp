@@ -5,6 +5,23 @@
 
 (defparameter +single-form-eof+ (gensym "SOURCE-FORM-EOF"))
 
+(defun source-location-plist-p (thing)
+  (and (listp thing)
+       (or (getf thing :file)
+           (getf thing :pathname))))
+
+(defun make-source-location (&key file offset line column form-path)
+  (let ((location (list :file file)))
+    (when offset
+      (setf location (append location (list :offset offset))))
+    (when line
+      (setf location (append location (list :line line))))
+    (when column
+      (setf location (append location (list :column column))))
+    (when form-path
+      (setf location (append location (list :form-path form-path))))
+    location))
+
 (defun whitespace-character-p (character)
   (member character '(#\Space #\Tab #\Newline #\Return #\Page)))
 
@@ -74,6 +91,15 @@
         (parse-error ()
           (signal-runtime-error "Malformed source location: ~A" location-string))))))
 
+(defun location-string-for-error (location)
+  (cond
+    ((stringp location)
+     location)
+    ((source-location-plist-p location)
+     (source-location-display-string location))
+    (t
+     (prin1-to-string location))))
+
 (defun local-source-index (offset)
   (if (plusp offset)
       (1- offset)
@@ -107,6 +133,87 @@
        (format nil "~C~C" #\Return #\Newline))
       (t
        (string #\Newline)))))
+
+(defun source-location-file-and-offset (location)
+  (cond
+    ((stringp location)
+     (parse-file-offset location))
+    ((source-location-plist-p location)
+     (let ((file-name (or (getf location :file)
+                          (getf location :pathname)))
+           (offset (getf location :offset)))
+       (unless (and (stringp file-name)
+                    (plusp (length file-name))
+                    (integerp offset)
+                    (plusp offset))
+         (signal-runtime-error "Malformed source location: ~A"
+                               (location-string-for-error location)))
+       (values file-name offset)))
+    (t
+     (signal-runtime-error "Malformed source location: ~A"
+                           (location-string-for-error location)))))
+
+(defun source-line-column-for-file-offset (file-name offset)
+  (let ((content (uiop:read-file-string file-name)))
+    (line-column-for-index content (local-source-index offset))))
+
+(defun enrich-source-location (location)
+  (let* ((file-name (getf location :file))
+         (offset (getf location :offset))
+         (line (getf location :line))
+         (column (getf location :column)))
+    (if (or (null file-name)
+            (null offset)
+            (and line column))
+        location
+        (handler-case
+            (multiple-value-bind (computed-line computed-column)
+                (source-line-column-for-file-offset file-name offset)
+              (make-source-location :file file-name
+                                    :offset offset
+                                    :line computed-line
+                                    :column computed-column
+                                    :form-path (getf location :form-path)))
+          (error ()
+            location)))))
+
+(defun normalize-source-location (location)
+  (cond
+    ((null location)
+     nil)
+    ((stringp location)
+     (multiple-value-bind (file-name offset)
+         (parse-file-offset location)
+       (enrich-source-location
+        (make-source-location :file file-name :offset offset))))
+    ((source-location-plist-p location)
+     (enrich-source-location
+      (make-source-location :file (or (getf location :file)
+                                      (getf location :pathname))
+                            :offset (getf location :offset)
+                            :line (getf location :line)
+                            :column (getf location :column)
+                            :form-path (getf location :form-path))))
+    (t
+     (signal-runtime-error "Malformed source location: ~A"
+                           (location-string-for-error location)))))
+
+(defun source-location-display-string (location)
+  (let ((normalized
+          (cond
+            ((null location)
+             nil)
+            ((or (stringp location)
+                 (source-location-plist-p location))
+             (normalize-source-location location))
+            (t
+             nil))))
+    (when normalized
+      (let ((file-name (getf normalized :file))
+            (offset (getf normalized :offset)))
+        (if offset
+            (format nil "~A:~D" file-name offset)
+            file-name)))))
 
 (defun scan-form-error (location-string)
   (signal-runtime-error "Unable to scan top-level form at ~A" location-string))
@@ -214,7 +321,7 @@
 
 (defun source-form-data-at-location (location-string)
   (multiple-value-bind (file-name raw-offset)
-      (parse-file-offset location-string)
+      (source-location-file-and-offset location-string)
     (let ((content (read-source-file-string file-name location-string)))
       (let* ((anchor (local-source-index raw-offset))
              (start (skip-insignificant-content content anchor)))
@@ -302,3 +409,18 @@
                                            (definition-start-index pathname source-data))
         (error ()
           nil)))))
+
+(defun normalize-definition-source-location (source-data)
+  (let* ((pathname (getf source-data :pathname))
+         (start-index (and pathname
+                           (handler-case
+                               (definition-start-index pathname source-data)
+                             (error ()
+                               nil)))))
+    (when pathname
+      (let ((location (make-source-location :file pathname
+                                            :offset (and start-index (1+ start-index))
+                                            :form-path (getf source-data :form-path))))
+        (if start-index
+            (enrich-source-location location)
+            location)))))

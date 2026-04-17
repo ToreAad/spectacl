@@ -70,8 +70,9 @@
 
 (defun recompile-response-for-source (context content start-index source-file)
   (let* ((offset (1+ start-index))
-         (location-string (format nil "~A:~D" source-file offset))
-         (end (scan-top-level-form-end content start-index location-string))
+         (location (make-source-location :file source-file :offset offset))
+         (end (scan-top-level-form-end content start-index
+                                       (source-location-display-string location)))
          (form-text (subseq content start-index end)))
     (multiple-value-bind (line column)
         (line-column-for-index content start-index)
@@ -81,25 +82,6 @@
                                                offset
                                                line
                                                column)))))
-
-(defun signal-edit-compilation-failure (edit-message target response)
-  (let ((lines (remove nil
-                       (append
-                        (list (format nil "~A, but recompilation failed for ~A"
-                                      edit-message
-                                      target)
-                              (getf response :message)
-                              (compilation-note-summary (getf response :notes)))
-                        (mapcar #'render-note-diagnostic
-                                (important-failure-notes
-                                 (getf response :notes)))))))
-    (signal-runtime-error "~{~A~^~%~}" lines)))
-
-(defun emit-edit-success (edit-message target response)
-  (emit-lines (remove nil
-                      (list edit-message
-                            (format nil "Recompiled ~A" target)
-                            (compilation-note-summary (getf response :notes))))))
 
 (defun replace-source-form (content start end new-form-text)
   (values (concatenate 'string
@@ -146,29 +128,118 @@
     ("insert-after"
      (insert-source-form-after content start end new-form-text newline-style))))
 
-(defun finalize-edit-recompile (context edit-message target-symbol updated-content target-start source-file)
-  (let ((response (recompile-response-for-source context
-                                                 updated-content
-                                                 target-start
-                                                 source-file)))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-edit-success edit-message target-symbol response))
-      (:compile-failed
-       (signal-edit-compilation-failure edit-message target-symbol response))
-      (t
-       (signal-runtime-error "Unexpected recompile response: ~S" response)))))
+(defun edit-target-status-result (command-name symbol-name target)
+  (case (normalize-response-status target)
+    (:symbol-not-found
+     (make-command-result
+      command-name
+      :not-found
+      :reason :symbol-not-found
+      :message "Symbol not found"
+      :result (list :symbol symbol-name)))
+    (:no-source-location
+     (make-command-result
+      command-name
+      :no-source
+      :reason :no-source-location
+      :message (format nil "No source location for ~A" symbol-name)
+      :result (list :symbol symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected edit target response: ~S" target))))
 
-(defun finish-edit-command (context recompile-p edit-message target-symbol updated-content target-start source-file)
-  (write-source-file-string source-file updated-content)
-  (if recompile-p
-      (finalize-edit-recompile context
+(defun edit-base-payload (command-name target-symbol source-file recompile-p)
+  (list :operation command-name
+        :symbol target-symbol
+        :file source-file
+        :edit-applied t
+        :recompile-requested (if recompile-p t nil)))
+
+(defun make-edit-result (command-name target-symbol source-file edit-message recompile-p
+                          &optional recompile-response)
+  (let ((payload (edit-base-payload command-name target-symbol source-file recompile-p)))
+    (if (null recompile-response)
+        (make-command-result
+         command-name
+         :ok
+         :message edit-message
+         :result (append payload (list :recompiled nil)))
+        (let* ((diagnostics (normalize-diagnostics (getf recompile-response :notes)))
+               (extended-payload (append payload
+                                         (list :recompiled (if (eq (getf recompile-response :status) :ok)
+                                                               t
+                                                               nil)
+                                               :duration (getf recompile-response :duration)
+                                               :recompile-message
+                                               (format nil "Recompiled ~A" target-symbol)))))
+          (when (getf recompile-response :message)
+            (setf extended-payload
+                  (append extended-payload
+                          (list :detail-message (getf recompile-response :message)))))
+          (case (normalize-response-status recompile-response)
+            (:ok
+             (make-command-result
+              command-name
+              :ok
+              :message edit-message
+              :result extended-payload
+              :diagnostics diagnostics))
+            (:compile-failed
+             (make-command-result
+              command-name
+              :compile-failed
+              :message (format nil "~A, but recompilation failed for ~A"
                                edit-message
-                               target-symbol
-                               updated-content
-                               target-start
-                               source-file)
-      (emit-text edit-message)))
+                               target-symbol)
+              :result extended-payload
+              :diagnostics diagnostics))
+            (t
+             (signal-runtime-error "Unexpected recompile response: ~S"
+                                   recompile-response)))))))
+
+(defun signal-edit-compilation-failure (result)
+  (let* ((payload (getf result :result))
+         (diagnostics (getf result :diagnostics))
+         (lines (remove nil
+                        (append
+                         (list (getf result :message)
+                               (getf payload :detail-message)
+                               (compilation-note-summary diagnostics))
+                         (mapcar #'render-note-diagnostic
+                                 (important-failure-notes diagnostics))))))
+    (signal-runtime-error "~{~A~^~%~}" lines)))
+
+(defun emit-edit-text (result)
+  (case (getf result :status)
+    (:ok
+     (let ((payload (getf result :result)))
+       (if (getf payload :recompile-requested)
+           (emit-lines
+            (remove nil
+                    (list (getf result :message)
+                          (getf payload :recompile-message)
+                          (compilation-note-summary (getf result :diagnostics)))))
+           (emit-text (getf result :message)))))
+    (:compile-failed
+     (signal-edit-compilation-failure result))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun emit-result-message-text (result)
+  (emit-text (getf result :message)))
+
+(defun finish-edit-command (context command-name recompile-p edit-message
+                             target-symbol updated-content target-start source-file)
+  (write-source-file-string source-file updated-content)
+  (make-edit-result command-name
+                    target-symbol
+                    source-file
+                    edit-message
+                    recompile-p
+                    (and recompile-p
+                         (recompile-response-for-source context
+                                                        updated-content
+                                                        target-start
+                                                        source-file))))
 
 (defun perform-edit-command (context command-name recompile-p target new-form-file)
   (multiple-value-bind (source-file offset line column content start end form-text)
@@ -185,21 +256,13 @@
                                        new-form-text
                                        newline-style)
         (finish-edit-command context
+                             command-name
                              recompile-p
                              (edit-command-success-message command-name target)
                              (getf target :symbol)
                              updated-content
                              target-start
                              source-file)))))
-
-(defun handle-edit-target-status (status symbol-name target)
-  (case status
-    (:symbol-not-found
-     (emit-text "Symbol not found"))
-    (:no-source-location
-     (emit-text (format nil "No source location for ~A" symbol-name)))
-    (t
-     (signal-runtime-error "Unexpected edit target response: ~S" target))))
 
 (defun apply-edit-command (context command-name)
   (multiple-value-bind (recompile-p symbol-name new-form-file)
@@ -208,10 +271,14 @@
                                       (make-source-location-target-form symbol-name
                                                                         (cli-context-package context)))))
       (if (eq (normalize-response-status target) :ok)
-          (perform-edit-command context command-name recompile-p target new-form-file)
-          (handle-edit-target-status (normalize-response-status target)
-                                     symbol-name
-                                     target)))))
+          (emit-command-result
+           context
+           (perform-edit-command context command-name recompile-p target new-form-file)
+           #'emit-edit-text)
+          (emit-command-result
+           context
+           (edit-target-status-result command-name symbol-name target)
+           #'emit-result-message-text)))))
 
 (defun handle-replace-symbol-command (context)
   (apply-edit-command context "replace-symbol"))
@@ -224,10 +291,13 @@
 
 (register-command "replace-symbol"
                   #'handle-replace-symbol-command
-                  :description "replace a top-level form from a file")
+                  :description "replace a top-level form from a file"
+                  :machine-readable-p t)
 (register-command "insert-before"
                   #'handle-insert-before-command
-                  :description "insert a form before a definition")
+                  :description "insert a form before a definition"
+                  :machine-readable-p t)
 (register-command "insert-after"
                   #'handle-insert-after-command
-                  :description "insert a form after a definition")
+                  :description "insert a form after a definition"
+                  :machine-readable-p t)

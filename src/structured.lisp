@@ -5,33 +5,26 @@
 (defparameter +find-variable-refs-usage+
   "spectacl find-variable-refs <symbol> [--mode refs|sets|binds|all]")
 
-(defun emit-printed-object (object)
-  (prin1 object)
-  (terpri)
-  (finish-output)
-  0)
-
-(defun emit-printed-objects (objects)
-  (dolist (object objects)
-    (prin1 object)
-    (terpri))
-  (finish-output)
-  0)
-
 (defun plist-remove-key (plist key)
   (loop for (name value) on plist by #'cddr
         unless (eq name key)
           append (list name value)))
 
 (defun normalize-structured-record (record)
-  (let ((raw-source (getf record :raw-source)))
-    (if raw-source
-        (let* ((clean-record (plist-remove-key record :raw-source))
-               (location (definition-source-location-string raw-source)))
-          (if location
-              (append clean-record (list :source location))
-              clean-record))
-        record)))
+  (let ((normalized record))
+    (when (getf normalized :raw-source)
+      (let ((source (normalize-definition-source-location
+                     (getf normalized :raw-source))))
+        (setf normalized (plist-remove-key normalized :raw-source))
+        (when source
+          (setf normalized (append normalized (list :source source))))))
+    (when (getf normalized :source)
+      (setf normalized
+            (append (plist-remove-key normalized :source)
+                    (list :source
+                          (normalize-source-location
+                           (getf normalized :source))))))
+    normalized))
 
 (defun normalize-structured-records (records)
   (mapcar #'normalize-structured-record records))
@@ -134,9 +127,7 @@
          (class-name-string specializer))
         ((and (runtime-class "SB-MOP" "EQL-SPECIALIZER")
               (runtime-function "SB-MOP" "EQL-SPECIALIZER-OBJECT")
-              (runtime-typep specializer
-                             "SB-MOP"
-                             "EQL-SPECIALIZER"))
+              (runtime-typep specializer "SB-MOP" "EQL-SPECIALIZER"))
          (format nil "(EQL ~A)"
                  (prin1-to-string
                   (bounded-value
@@ -322,7 +313,7 @@
                (t
                 (setf form-text argument))))
     (unless form-text
-     (signal-cli-error "Usage: spectacl macroexpand [--all] <form>"))
+      (signal-cli-error "Usage: spectacl macroexpand [--all] <form>"))
     (values all-p form-text)))
 
 (defun parse-find-variable-refs-mode (value)
@@ -343,24 +334,22 @@
           for argument = (pop arguments)
           do (cond
                ((string= argument "--mode")
-                 (unless arguments
-                   (signal-cli-error
-                    "Missing value for option: --mode~%Usage: ~A"
-                    +find-variable-refs-usage+))
-                 (setf mode (parse-find-variable-refs-mode (pop arguments))))
-                ((and (> (length argument) 2)
-                      (char= (char argument 0) #\-)
-                      (char= (char argument 1) #\-))
-                 (signal-cli-error
-                  "Unknown option: ~A~%Usage: ~A"
-                  argument
-                  +find-variable-refs-usage+))
-                (symbol-name
-                 (signal-cli-error
-                  "Usage: ~A"
-                  +find-variable-refs-usage+))
-                (t
-                 (setf symbol-name argument))))
+                (unless arguments
+                  (signal-cli-error
+                   "Missing value for option: --mode~%Usage: ~A"
+                   +find-variable-refs-usage+))
+                (setf mode (parse-find-variable-refs-mode (pop arguments))))
+               ((and (> (length argument) 2)
+                     (char= (char argument 0) #\-)
+                     (char= (char argument 1) #\-))
+                (signal-cli-error
+                 "Unknown option: ~A~%Usage: ~A"
+                 argument
+                 +find-variable-refs-usage+))
+               (symbol-name
+                (signal-cli-error "Usage: ~A" +find-variable-refs-usage+))
+               (t
+                (setf symbol-name argument))))
     (unless symbol-name
       (signal-cli-error "Usage: ~A" +find-variable-refs-usage+))
     (values symbol-name mode)))
@@ -381,12 +370,12 @@
          '(:status :package-not-found))
         (t
          (list :status :ok
-               :records (mapcar (lambda (symbol)
-                                  (list :symbol (canonical-symbol-name symbol)
-                                        :visibility (symbol-visibility-keyword symbol)
-                                        :kinds (symbol-kinds symbol)))
-                                (package-owned-symbols package
-                                                       ,include-internal-p))))))))
+               :records (mapcar
+                         (lambda (symbol)
+                           (list :symbol (canonical-symbol-name symbol)
+                                 :visibility (symbol-visibility-keyword symbol)
+                                 :kinds (symbol-kinds symbol)))
+                         (package-owned-symbols package ,include-internal-p))))))))
 
 (defun make-methods-form (symbol-name default-package)
   (make-structured-query-form
@@ -401,16 +390,18 @@
          (let ((generic-name (canonical-symbol-name resolved-symbol)))
            (list :status :ok
                  :records
-                 (sort (mapcar (lambda (method)
-                                 (method-record generic-name method))
-                               (or (call-mop-function "GENERIC-FUNCTION-METHODS"
-                                                      (symbol-function resolved-symbol))
-                                   '()))
+                 (sort (mapcar
+                        (lambda (method)
+                          (method-record generic-name method))
+                        (or (call-mop-function
+                             "GENERIC-FUNCTION-METHODS"
+                             (symbol-function resolved-symbol))
+                            '()))
                        #'string<
-                       :key (lambda (record)
-                              (format nil "~{~A~^|~}:~{~A~^|~}"
-                                      (getf record :specializers)
-                                      (getf record :qualifiers)))))))))))
+                        :key (lambda (record)
+                               (format nil "~{~A~^|~}:~{~A~^|~}"
+                                       (getf record :specializers)
+                                       (getf record :qualifiers)))))))))))
 
 (defun make-class-info-form (symbol-name default-package)
   (make-structured-query-form
@@ -425,23 +416,24 @@
         (t
          (list :status :ok
                :records
-               (cons (list :class (canonical-symbol-name resolved-symbol)
-                           :superclasses (mapcar #'class-name-string
-                                                 (or (call-mop-function "CLASS-DIRECT-SUPERCLASSES"
-                                                                        class)
-                                                     '()))
-                           :documentation
-                           (ignore-errors (documentation resolved-symbol 'type))
-                           :raw-source
-                           (normalize-definition-source
-                            (ignore-errors
-                              (call-runtime-function "SB-INTROSPECT"
-                                                     "FIND-DEFINITION-SOURCE"
-                                                     class))))
-                     (mapcar #'slot-record
-                             (or (call-mop-function "CLASS-DIRECT-SLOTS"
-                                                    class)
-                                 '())))))))))
+               (cons (list
+                      :class (canonical-symbol-name resolved-symbol)
+                      :superclasses (mapcar #'class-name-string
+                                            (or (call-mop-function
+                                                 "CLASS-DIRECT-SUPERCLASSES"
+                                                 class)
+                                                '()))
+                      :documentation (ignore-errors
+                                       (documentation resolved-symbol 'type))
+                      :raw-source (normalize-definition-source
+                                   (ignore-errors
+                                     (call-runtime-function
+                                      "SB-INTROSPECT"
+                                      "FIND-DEFINITION-SOURCE"
+                                      class))))
+                      (mapcar #'slot-record
+                              (or (call-mop-function "CLASS-DIRECT-SLOTS" class)
+                                  '())))))))))
 
 (defun make-macroexpand-form (form-text all-p)
   (make-structured-query-form
@@ -480,11 +472,14 @@
                      :records
                      (sort (remove-duplicates records :test #'equal)
                            #'string<
-                           :key (lambda (record)
-                                  (format nil "~A|~A|~A"
-                                          (symbol-name (getf record :kind))
-                                          (getf record :name)
-                                          (or (getf record :source) ""))))))))))))
+                            :key (lambda (record)
+                                   (format nil "~A|~A|~A"
+                                           (symbol-name (getf record :kind))
+                                           (getf record :name)
+                                           (or (source-location-text
+                                                (normalize-source-location
+                                                 (getf record :source)))
+                                              ""))))))))))))
 
 (defun make-list-packages-form ()
   (make-structured-query-form
@@ -523,7 +518,8 @@
              (sorted-system-records (records)
                (sort (remove-duplicates records
                                         :test #'string=
-                                        :key (lambda (record) (getf record :system)))
+                                        :key (lambda (record)
+                                               (getf record :system)))
                      #'string<
                      :key (lambda (record) (getf record :system)))))
       (let ((records '())
@@ -537,14 +533,6 @@
               (list :status :ok
                     :records (sorted-system-records records))))))))
 
-(defun emit-structured-response-records (response)
-  (emit-printed-objects
-   (normalize-structured-records (getf response :records))))
-
-(defun emit-structured-response-record (response)
-  (emit-printed-object
-   (normalize-structured-record (getf response :record))))
-
 (defun variable-ref-relations (mode)
   (case mode
     (:refs '(:references))
@@ -552,151 +540,460 @@
     (:binds '(:binds))
     (t '(:references :sets :binds))))
 
+(defun keyword-list-text (values)
+  (if values
+      (format nil "~{~A~^, ~}" (mapcar #'keyword-name-string values))
+      ""))
+
+(defun string-list-text (values)
+  (if values
+      (format nil "~{~A~^, ~}" values)
+      ""))
+
+(defun boolean-text (value)
+  (if value "true" "false"))
+
+(defun format-source-fragment (source)
+  (let ((text (source-location-text source)))
+    (and text (format nil "source: ~A" text))))
+
+(defun make-joined-line (&rest parts)
+  (format nil "~{~A~^ | ~}" (remove nil parts)))
+
+(defun symbol-info-command-result (symbol-name response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "symbol-info"
+      :ok
+      :result (normalize-structured-record (getf response :record))))
+    (:symbol-not-found
+     (make-command-result
+      "symbol-info"
+      :not-found
+      :reason :symbol-not-found
+      :message "Symbol not found"
+      :result (list :symbol symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected symbol-info response: ~S" response))))
+
+(defun emit-symbol-info-text (result)
+  (case (getf result :status)
+    (:ok
+     (let ((record (getf result :result)))
+       (emit-lines
+        (remove nil
+                (list
+                 (format nil "Symbol: ~A" (getf record :symbol))
+                 (format nil "Package: ~A" (getf record :package))
+                 (format nil "Visibility: ~A"
+                         (keyword-name-string (getf record :visibility)))
+                 (format nil "Kinds: ~A"
+                         (keyword-list-text (getf record :kinds)))
+                 (format nil "Boundp: ~A"
+                         (boolean-text (getf record :boundp)))
+                 (format nil "Fboundp: ~A"
+                         (boolean-text (getf record :fboundp)))
+                 (when (getf record :value)
+                   (format nil "Value: ~S" (getf record :value)))
+                 (when (getf record :arglist)
+                   (format nil "Arglist: ~A" (getf record :arglist)))
+                 (when (getf record :documentation)
+                   (format nil "Documentation: ~A"
+                           (getf record :documentation)))
+                 (when (getf record :source)
+                   (format nil "Source: ~A"
+                           (source-location-text (getf record :source)))))))))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun list-package-symbols-command-result (package-name all-p response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "list-package-symbols"
+      :ok
+      :result (list :package package-name
+                    :all-p all-p
+                    :records (normalize-structured-records
+                              (getf response :records)))))
+    (:package-not-found
+     (make-command-result
+      "list-package-symbols"
+      :not-found
+      :reason :package-not-found
+      :message "Package not found"
+      :result (list :package package-name
+                    :all-p all-p)))
+    (t
+     (signal-runtime-error
+      "Unexpected list-package-symbols response: ~S"
+      response))))
+
+(defun emit-list-package-symbols-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-lines
+      (mapcar (lambda (record)
+                (format nil "~A [~A] ~A"
+                        (getf record :symbol)
+                        (keyword-name-string (getf record :visibility))
+                        (keyword-list-text (getf record :kinds))))
+              (getf (getf result :result) :records))))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun methods-command-result (symbol-name response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "methods"
+      :ok
+      :result (list :symbol symbol-name
+                    :records (normalize-structured-records
+                              (getf response :records)))))
+    (:symbol-not-found
+     (make-command-result
+      "methods"
+      :not-found
+      :reason :symbol-not-found
+      :message "Symbol not found"
+      :result (list :symbol symbol-name)))
+    (:no-generic-function
+     (make-command-result
+      "methods"
+      :not-found
+      :reason :no-generic-function
+      :message (format nil "No generic function binding for ~A" symbol-name)
+      :result (list :symbol symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected methods response: ~S" response))))
+
+(defun emit-methods-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-lines
+      (mapcar (lambda (record)
+                (make-joined-line
+                 (getf record :generic-function)
+                 (getf record :lambda-list)
+                 (when (getf record :specializers)
+                   (format nil "specializers: ~A"
+                           (string-list-text (getf record :specializers))))
+                 (when (getf record :qualifiers)
+                   (format nil "qualifiers: ~A"
+                           (string-list-text (getf record :qualifiers))))
+                 (format-source-fragment (getf record :source))))
+              (getf (getf result :result) :records))))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun class-info-command-result (symbol-name response)
+  (case (normalize-response-status response)
+    (:ok
+     (let* ((records (normalize-structured-records (getf response :records)))
+            (class-record (first records))
+            (slots (rest records)))
+       (make-command-result
+        "class-info"
+        :ok
+        :result (list :symbol symbol-name
+                      :class class-record
+                      :slots slots))))
+    (:symbol-not-found
+     (make-command-result
+      "class-info"
+      :not-found
+      :reason :symbol-not-found
+      :message "Symbol not found"
+      :result (list :symbol symbol-name)))
+    (:no-class
+     (make-command-result
+      "class-info"
+      :not-found
+      :reason :no-class
+      :message (format nil "No class named ~A" symbol-name)
+      :result (list :symbol symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected class-info response: ~S" response))))
+
+(defun emit-class-info-text (result)
+  (case (getf result :status)
+    (:ok
+     (let* ((payload (getf result :result))
+            (class-record (getf payload :class))
+            (slot-records (getf payload :slots)))
+       (emit-lines
+        (cons
+         (make-joined-line
+          (format nil "Class ~A" (getf class-record :class))
+          (when (getf class-record :superclasses)
+            (format nil "superclasses: ~A"
+                    (string-list-text (getf class-record :superclasses))))
+          (when (getf class-record :documentation)
+            (format nil "documentation: ~A"
+                    (getf class-record :documentation)))
+          (format-source-fragment (getf class-record :source)))
+         (mapcar (lambda (slot)
+                   (make-joined-line
+                    (format nil "slot ~A" (getf slot :slot))
+                    (format nil "initargs: ~A"
+                            (string-list-text (getf slot :initargs)))
+                    (format nil "readers: ~A"
+                            (string-list-text (getf slot :readers)))
+                    (format nil "writers: ~A"
+                            (string-list-text (getf slot :writers)))))
+                 slot-records)))))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun macroexpand-command-result (form-text all-p response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "macroexpand"
+      :ok
+      :result (list :form form-text
+                    :all-p all-p
+                    :expansion (getf response :text))))
+    (:read-error
+     (make-command-result
+      "macroexpand"
+      :read-error
+      :message (getf response :message)
+      :result (list :form form-text
+                    :all-p all-p)))
+    (t
+     (signal-runtime-error "Unexpected macroexpand response: ~S" response))))
+
+(defun emit-macroexpand-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-text (getf (getf result :result) :expansion)))
+    (:read-error
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun find-variable-refs-command-result (symbol-name mode response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "find-variable-refs"
+      :ok
+      :result (list :symbol symbol-name
+                    :mode mode
+                    :records (normalize-structured-records
+                              (getf response :records)))))
+    (:symbol-not-found
+     (make-command-result
+      "find-variable-refs"
+      :not-found
+      :reason :symbol-not-found
+      :message "Symbol not found"
+      :result (list :symbol symbol-name
+                    :mode mode)))
+    (:xref-not-implemented
+     (make-command-result
+      "find-variable-refs"
+      :unsupported
+      :reason :xref-not-implemented
+      :message "Variable xref support is not available in the connected image"
+      :result (list :symbol symbol-name
+                    :mode mode)))
+    (t
+     (signal-runtime-error "Unexpected find-variable-refs response: ~S"
+                           response))))
+
+(defun emit-find-variable-refs-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-lines
+      (mapcar (lambda (record)
+                (format nil "~{~A~^ ~}"
+                        (remove nil
+                                (list (keyword-name-string (getf record :kind))
+                                      (getf record :name)
+                                      (source-location-text
+                                       (getf record :source))))))
+              (getf (getf result :result) :records))))
+    (:unsupported
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun list-packages-command-result (response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "list-packages"
+      :ok
+      :result (list :records (normalize-structured-records
+                              (getf response :records)))))
+    (t
+     (signal-runtime-error "Unexpected list-packages response: ~S"
+                           response))))
+
+(defun emit-list-packages-text (result)
+  (emit-lines
+   (mapcar (lambda (record)
+             (if (getf record :nicknames)
+                 (format nil "~A nicknames: ~A"
+                         (getf record :package)
+                         (string-list-text (getf record :nicknames)))
+                 (getf record :package)))
+           (getf (getf result :result) :records))))
+
+(defun loaded-systems-command-result (response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "loaded-systems"
+      :ok
+      :result (list :records (normalize-structured-records
+                              (getf response :records)))))
+    (:asdf-not-available
+     (make-command-result
+      "loaded-systems"
+      :unsupported
+      :reason :asdf-not-available
+      :message "ASDF is not available in the connected image"))
+    (t
+     (signal-runtime-error "Unexpected loaded-systems response: ~S"
+                           response))))
+
+(defun emit-loaded-systems-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-lines
+      (mapcar (lambda (record)
+                (format nil "~{~A~^ ~}"
+                        (remove nil
+                                (list (getf record :system)
+                                      (if (getf record :loaded)
+                                          "loaded"
+                                          "not-loaded")
+                                      (getf record :pathname)))))
+              (getf (getf result :result) :records))))
+    (:unsupported
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
+
 (defun handle-symbol-info-command (context)
   (let* ((arguments (require-exact-command-arguments context 1
                                                      "symbol-info <symbol>"))
          (symbol-name (first arguments))
-         (response (execute-query-form
-                     context
-                     (make-symbol-info-form symbol-name
-                                            (cli-context-package context)))))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-structured-response-record response))
-      (:symbol-not-found
-       (emit-text "Symbol not found"))
-      (t
-        (signal-runtime-error "Unexpected symbol-info response: ~S" response)))))
+         (result (symbol-info-command-result
+                  symbol-name
+                  (execute-query-form
+                   context
+                   (make-symbol-info-form symbol-name
+                                          (cli-context-package context))))))
+    (emit-command-result context result #'emit-symbol-info-text)))
 
 (defun handle-list-package-symbols-command (context)
   (multiple-value-bind (all-p package-name)
       (parse-list-package-symbols-arguments context)
-    (let ((response (execute-query-form
-                     context
-                     (make-list-package-symbols-form package-name all-p))))
-      (case (normalize-response-status response)
-        (:ok
-         (emit-structured-response-records response))
-        (:package-not-found
-         (emit-text "Package not found"))
-        (t
-          (signal-runtime-error
-          "Unexpected list-package-symbols response: ~S"
-          response))))))
+    (let ((result (list-package-symbols-command-result
+                   package-name
+                   all-p
+                   (execute-query-form
+                    context
+                    (make-list-package-symbols-form package-name all-p)))))
+      (emit-command-result context result #'emit-list-package-symbols-text))))
 
 (defun handle-methods-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "methods <symbol>"))
          (symbol-name (first arguments))
-         (response (execute-query-form
-                     context
-                     (make-methods-form symbol-name
-                                        (cli-context-package context)))))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-structured-response-records response))
-      (:symbol-not-found
-       (emit-text "Symbol not found"))
-      (:no-generic-function
-       (emit-text (format nil "No generic function binding for ~A" symbol-name)))
-      (t
-       (signal-runtime-error "Unexpected methods response: ~S" response)))))
+         (result (methods-command-result
+                  symbol-name
+                  (execute-query-form
+                   context
+                   (make-methods-form symbol-name
+                                      (cli-context-package context))))))
+    (emit-command-result context result #'emit-methods-text)))
 
 (defun handle-class-info-command (context)
   (let* ((arguments (require-exact-command-arguments context 1
                                                      "class-info <symbol>"))
          (symbol-name (first arguments))
-         (response (execute-query-form
-                     context
-                     (make-class-info-form symbol-name
-                                           (cli-context-package context)))))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-structured-response-records response))
-      (:symbol-not-found
-       (emit-text "Symbol not found"))
-      (:no-class
-       (emit-text (format nil "No class named ~A" symbol-name)))
-      (t
-       (signal-runtime-error "Unexpected class-info response: ~S" response)))))
+         (result (class-info-command-result
+                  symbol-name
+                  (execute-query-form
+                   context
+                   (make-class-info-form symbol-name
+                                         (cli-context-package context))))))
+    (emit-command-result context result #'emit-class-info-text)))
 
 (defun handle-macroexpand-command (context)
   (multiple-value-bind (all-p form-text)
       (parse-macroexpand-arguments context)
-    (let ((response (execute-query-form
-                     context
-                     (make-macroexpand-form form-text all-p))))
-      (case (normalize-response-status response)
-        (:ok
-         (emit-text (getf response :text)))
-        (:read-error
-         (signal-runtime-error "~A" (getf response :message)))
-        (t
-         (signal-runtime-error "Unexpected macroexpand response: ~S"
-                               response))))))
+    (let ((result (macroexpand-command-result
+                   form-text
+                   all-p
+                   (execute-query-form
+                    context
+                    (make-macroexpand-form form-text all-p)))))
+      (emit-command-result context result #'emit-macroexpand-text))))
 
 (defun handle-find-variable-refs-command (context)
   (multiple-value-bind (symbol-name mode)
       (parse-find-variable-refs-arguments context)
     (let* ((relations (variable-ref-relations mode))
-           (response (execute-query-form
-                      context
-                      (make-find-variable-refs-form symbol-name
-                                                    (cli-context-package context)
-                                                    relations))))
-      (case (normalize-response-status response)
-        (:ok
-         (emit-structured-response-records response))
-        (:symbol-not-found
-         (emit-text "Symbol not found"))
-        (:xref-not-implemented
-         (signal-runtime-error
-          "Variable xref support is not available in the connected image"))
-        (t
-         (signal-runtime-error
-          "Unexpected find-variable-refs response: ~S"
-          response))))))
+           (result (find-variable-refs-command-result
+                    symbol-name
+                    mode
+                    (execute-query-form
+                     context
+                     (make-find-variable-refs-form symbol-name
+                                                   (cli-context-package context)
+                                                   relations)))))
+      (emit-command-result context result #'emit-find-variable-refs-text))))
 
 (defun handle-list-packages-command (context)
-  (let ((response (execute-query-form context (make-list-packages-form))))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-structured-response-records response))
-      (t
-        (signal-runtime-error "Unexpected list-packages response: ~S"
-                              response)))))
+  (emit-command-result
+   context
+   (list-packages-command-result
+    (execute-query-form context (make-list-packages-form)))
+   #'emit-list-packages-text))
 
 (defun handle-loaded-systems-command (context)
-  (let ((response (execute-query-form context (make-loaded-systems-form))))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-structured-response-records response))
-      (:asdf-not-available
-       (signal-runtime-error "ASDF is not available in the connected image"))
-      (t
-       (signal-runtime-error "Unexpected loaded-systems response: ~S"
-                             response)))))
+  (emit-command-result
+   context
+   (loaded-systems-command-result
+    (execute-query-form context (make-loaded-systems-form)))
+   #'emit-loaded-systems-text))
 
 (register-command "symbol-info"
                   #'handle-symbol-info-command
-                  :description "structured symbol/variable/function info")
+                  :description "structured symbol/variable/function info"
+                  :machine-readable-p t)
 (register-command "list-package-symbols"
                   #'handle-list-package-symbols-command
-                  :description "discover exported symbols in a package")
+                  :description "discover exported symbols in a package"
+                  :machine-readable-p t)
 (register-command "methods"
                   #'handle-methods-command
-                  :description "methods of a generic function")
+                  :description "methods of a generic function"
+                  :machine-readable-p t)
 (register-command "class-info"
                   #'handle-class-info-command
-                  :description "structured class and slot metadata")
+                  :description "structured class and slot metadata"
+                  :machine-readable-p t)
 (register-command "macroexpand"
                   #'handle-macroexpand-command
-                  :description "inspect macro expansion")
+                  :description "inspect macro expansion"
+                  :machine-readable-p t)
 (register-command "find-variable-refs"
                   #'handle-find-variable-refs-command
-                  :description "read/write/bind references for globals")
+                  :description "read/write/bind references for globals"
+                  :machine-readable-p t)
 (register-command "list-packages"
                   #'handle-list-packages-command
-                  :description "discover package contexts in the image")
+                  :description "discover package contexts in the image"
+                  :machine-readable-p t)
 (register-command "loaded-systems"
                   #'handle-loaded-systems-command
-                  :description "list ASDF systems present in the image")
+                  :description "list ASDF systems present in the image"
+                  :machine-readable-p t)

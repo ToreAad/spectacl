@@ -7,6 +7,7 @@
                (:file "src/cli")
                (:file "src/transport")
                (:file "src/source")
+               (:file "src/output")
                (:file "src/query")
                (:file "src/structured")
                (:file "src/recompile")

@@ -49,6 +49,9 @@ Connection targeting is explicit at the CLI layer:
 
 - `--host <host>` selects the Slynk/Swank server host, default `localhost`
 - `--port <port>` selects the Slynk/Swank server port, default `4005`
+- `--package <pkg>` selects the default package for bare symbols
+- `--format text|lisp|json` selects human or machine-readable output,
+  defaulting to `text`
 
 This keeps the common local setup zero-config while still allowing agents to
 connect to a non-default image when needed.
@@ -111,18 +114,56 @@ and `find-symbol` semantics apply correctly.
 
 ## Commands
 
+### Output Contract
+
+`text` is the default human-facing mode. For the current high-value command
+set, `--format lisp` and `--format json` use one shared result envelope:
+
+```lisp
+(:ok t
+ :command "symbol-info"
+ :status :ok
+ :result (:symbol "MY-PROJECT:PROCESS-BATCH"
+          :source (:file "src/batch.lisp" :offset 2048 :line 80 :column 1)))
+```
+
+Top-level statuses are normalized to:
+
+- `:ok`
+- `:not-found`
+- `:no-source`
+- `:unsupported`
+- `:read-error`
+- `:compile-failed`
+- `:load-failed`
+- `:transport-failed`
+
+When needed, `:reason` preserves finer detail such as
+`:symbol-not-found`, `:package-not-found`, `:no-class`,
+`:no-generic-function`, `:xref-not-implemented`, `:asdf-not-available`, or
+`:command-not-covered`.
+
+Machine-readable failures are emitted on stdout for covered commands. CLI usage
+errors and unexpected crashes still go to stderr.
+
+Normalized source locations use a structured object instead of a flat string:
+
+```lisp
+(:file "src/batch.lisp" :offset 2048 :line 80 :column 1 :form-path (3))
+```
+
+This pass applies machine-readable coverage to:
+
+- `find-definition`, `find-refs`
+- `symbol-info`, `list-package-symbols`, `methods`, `class-info`
+- `macroexpand`, `find-variable-refs`, `list-packages`, `loaded-systems`
+- `recompile`, `recompile-file`
+- `replace-symbol`, `insert-before`, `insert-after`
+
+Commands outside that set keep their existing text behavior and return
+`unsupported` for `--format lisp|json`.
+
 ### Query Commands
-
-Commands that return multiple facts should prefer a stable, line-oriented
-format over prose. The currently implemented first-pass commands mostly return
-plain text or one result per line. The newer structured introspection commands
-described later in this document should use the following output format:
-
-- One Lisp property list per line
-- Keywords are stable field names (`:symbol`, `:kind`, `:source`, etc.)
-- Repeated records are emitted as multiple lines rather than nested prose
-- Values are printed with `prin1` so strings, lists, and symbols remain
-  parseable
 
 #### `signature <symbol>`
 

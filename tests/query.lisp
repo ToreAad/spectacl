@@ -95,6 +95,39 @@
          stdout))
     (is (string= "" stderr))))
 
+(test find-definition-json-envelope
+  (call-main-with-temp-source
+   "(defun sample () 1)\n"
+   (lambda (path)
+     (multiple-value-bind (exit-code stdout stderr)
+         (call-main-with-stub
+          '("--format" "json" "find-definition" "spectacl:main")
+          (lambda (host port form &key package-name)
+            (declare (ignore host port form package-name))
+            (values ""
+                    (make-printed-response
+                     :status :ok
+                     :locations (list (list :file (namestring path) :offset 1)))
+                    '())))
+       (is (= 0 exit-code))
+       (is (search "\"command\":\"find-definition\"" stdout))
+       (is (search "\"status\":\"ok\"" stdout))
+       (is (search "\"file\":\"" stdout))
+       (is (search "\"offset\":1" stdout))
+       (is (string= "" stderr))))))
+
+(test unsupported-machine-readable-command
+  (multiple-value-bind (exit-code stdout stderr)
+      (call-main-with-stub
+       '("--format" "json" "signature" "thing")
+       (lambda (host port form &key package-name)
+         (declare (ignore host port form package-name))
+         (values "" (make-printed-response :status :ok :signature "(THING)") '())))
+    (is (= 1 exit-code))
+    (is (search "\"status\":\"unsupported\"" stdout))
+    (is (search "\"reason\":\"command-not-covered\"" stdout))
+    (is (string= "" stderr))))
+
 (test remote-helper-forms-avoid-spectacl-package-qualification
   (let ((signature-form (spectacl::make-signature-form "alpha" "CL-USER"))
         (find-definition-form (spectacl::make-find-definition-form "alpha" "CL-USER"))

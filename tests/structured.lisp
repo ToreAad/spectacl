@@ -26,16 +26,8 @@
                    '())))
       (is (= 0 exit-code))
       (is (string=
-           (format nil "~S~%"
-                   '(:symbol "MY-PACKAGE:THING"
-                     :package "MY-PACKAGE"
-                     :visibility :external
-                     :kinds (:function)
-                     :boundp nil
-                     :fboundp t
-                     :arglist "(THING)"
-                     :documentation "Doc"
-                     :source "sample.lisp:9"))
+           (format nil
+                   "Symbol: MY-PACKAGE:THING~%Package: MY-PACKAGE~%Visibility: external~%Kinds: function~%Boundp: false~%Fboundp: true~%Arglist: (THING)~%Documentation: Doc~%Source: sample.lisp:9~%")
            stdout))
       (is (string= "" stderr))
       (is (string= "MY-PACKAGE" captured-package))
@@ -61,13 +53,7 @@
                    '())))
       (is (= 0 exit-code))
       (is (string=
-           (format nil "~S~%~S~%"
-                   '(:symbol "MY-PACKAGE:ALPHA"
-                     :visibility :external
-                     :kinds (:function))
-                   '(:symbol "MY-PACKAGE:*BETA*"
-                     :visibility :external
-                     :kinds (:variable)))
+           (format nil "MY-PACKAGE:ALPHA [external] function~%MY-PACKAGE:*BETA* [external] variable~%")
            stdout))
       (is (string= "" stderr))
       (is (search "PACKAGE-OWNED-SYMBOLS PACKAGE NIL" captured-form)))))
@@ -112,14 +98,9 @@
                       '())))
          (is (= 0 exit-code))
          (is (string=
-              (format nil "~S~%"
-                      (list :generic-function "CL-USER:BETA"
-                            :qualifiers '()
-                            :specializers '("T")
-                            :lambda-list "(THING)"
-                            :source (format nil "~A:~D"
-                                            (namestring path)
-                                            (1+ (search "(defmethod beta" content)))))
+              (format nil "CL-USER:BETA | (THING) | specializers: T | source: ~A:~D~%"
+                      (namestring path)
+                      (1+ (search "(defmethod beta" content)))
               stdout))
          (is (string= "" stderr)))))))
 
@@ -161,18 +142,10 @@
                       '())))
          (is (= 0 exit-code))
          (is (string=
-              (format nil "~S~%~S~%~S~%"
-                      (list :class "CL-USER:BATCH-RESULT"
-                            :superclasses '("STANDARD-OBJECT")
-                            :documentation "Batch result."
-                            :source (format nil "~A:~D"
-                                            (namestring path)
-                                            (1+ (search "(defclass batch-result"
-                                                         content))))
-                      '(:slot "ITEMS" :initargs (":ITEMS")
-                        :readers ("BATCH-RESULT-ITEMS") :writers ())
-                      '(:slot "ERRORS" :initargs (":ERRORS")
-                        :readers ("BATCH-RESULT-ERRORS") :writers ()))
+              (format nil
+                      "Class CL-USER:BATCH-RESULT | superclasses: STANDARD-OBJECT | documentation: Batch result. | source: ~A:~D~%slot ITEMS | initargs: :ITEMS | readers: BATCH-RESULT-ITEMS | writers: ~%slot ERRORS | initargs: :ERRORS | readers: BATCH-RESULT-ERRORS | writers: ~%"
+                      (namestring path)
+                      (1+ (search "(defclass batch-result" content)))
               stdout))
          (is (string= "" stderr)))))))
 
@@ -228,10 +201,7 @@
                    '())))
       (is (= 0 exit-code))
       (is (string=
-           (format nil "~S~%"
-                   '(:kind :bind
-                     :name "CL-USER:WITH-LIMIT"
-                     :source "sample.lisp:12"))
+           (format nil "bind CL-USER:WITH-LIMIT sample.lisp:12~%")
            stdout))
       (is (string= "" stderr))
       (is (search ":BINDS" captured-form)))))
@@ -277,9 +247,7 @@
                  '())))
     (is (= 0 exit-code))
     (is (string=
-         (format nil "~S~%~S~%"
-                 '(:package "CL" :nicknames ("COMMON-LISP"))
-                 '(:package "MY-PACKAGE" :nicknames ("MP")))
+         (format nil "CL nicknames: COMMON-LISP~%MY-PACKAGE nicknames: MP~%")
          stdout))
     (is (string= "" stderr))))
 
@@ -310,8 +278,33 @@
                  '())))
     (is (= 0 exit-code))
     (is (string=
-         (format nil "~S~%~S~%"
-                 '(:system "alexandria" :loaded t)
-                 '(:system "my-project" :loaded t :pathname "/tmp/my-project.asd"))
+         (format nil "alexandria loaded~%my-project loaded /tmp/my-project.asd~%")
          stdout))
     (is (string= "" stderr))))
+
+(test symbol-info-lisp-envelope
+  (multiple-value-bind (exit-code stdout stderr)
+      (call-main-with-stub
+       '("--format" "lisp" "symbol-info" "thing")
+       (lambda (host port form &key package-name)
+         (declare (ignore host port form package-name))
+         (values ""
+                 (make-printed-response
+                  :status :ok
+                  :record '(:symbol "MY-PACKAGE:THING"
+                            :package "MY-PACKAGE"
+                            :visibility :external
+                            :kinds (:function)
+                            :boundp nil
+                            :fboundp t
+                            :arglist "(THING)"
+                            :documentation "Doc"
+                            :source (:file "sample.lisp" :offset 9)))
+                 '())))
+    (let ((payload (read-from-string stdout)))
+      (is (= 0 exit-code))
+      (is (eq :ok (getf payload :status)))
+      (is (string= "symbol-info" (getf payload :command)))
+      (is (equal '(:file "sample.lisp" :offset 9)
+                 (getf (getf payload :result) :source)))
+      (is (string= "" stderr)))))

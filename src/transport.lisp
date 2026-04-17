@@ -23,7 +23,7 @@
           for bytes-read = (read-sequence buffer stream :start position)
           do
              (when (= bytes-read position)
-               (signal-runtime-error "Unexpected EOF while reading Slynk response"))
+               (signal-transport-error "Unexpected EOF while reading Slynk response"))
              (setf position bytes-read))
     buffer))
 
@@ -85,7 +85,7 @@
       (car (sb-bsd-sockets:host-ent-addresses
             (sb-bsd-sockets:get-host-by-name host)))
     (error (condition)
-      (signal-runtime-error "Failed to resolve host ~A: ~A" host condition))))
+      (signal-transport-error "Failed to resolve host ~A: ~A" host condition))))
 
 (defun make-slynk-stream (socket)
   (sb-bsd-sockets:socket-make-stream socket
@@ -101,7 +101,7 @@
       (close stream))))
 
 (defun signal-slynk-communication-error (host port condition)
-  (signal-runtime-error
+  (signal-transport-error
    "Failed to communicate with Slynk at ~A:~D: ~A"
    host
    port
@@ -121,7 +121,7 @@
       (sb-bsd-sockets:socket-close socket))))
 
 (defun finish-slynk-evaluation (value raw-frames)
-  (signal-runtime-error
+  (signal-transport-error
    "Slynk evaluation aborted: ~A~%Raw frames:~%~{~A~^~%~}"
    value
    (nreverse raw-frames)))
@@ -157,6 +157,6 @@
        (write-framed-message stream request)
        (return-from eval-with-slynk
          (read-slynk-response stream raw-frames))))
-    (signal-runtime-error
+    (signal-transport-error
      "Unable to parse Slynk response. Raw frames:~%~{~A~^~%~}"
      (nreverse raw-frames))))

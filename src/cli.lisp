@@ -3,6 +3,7 @@
 (defparameter +default-host+ "localhost")
 (defparameter +default-port+ 4005)
 (defparameter +default-package+ "CL-USER")
+(defparameter +default-format+ :text)
 
 (define-condition spectacl-error (error)
   ((message
@@ -17,15 +18,19 @@
     :initform nil
     :reader spectacl-error-show-usage-p)))
 
+(define-condition transport-error (spectacl-error) ())
+
 (defstruct cli-context
   (host +default-host+ :type string)
   (port +default-port+ :type integer)
   (package +default-package+ :type string)
+  (format +default-format+ :type keyword)
   (command nil :type (or null string))
   (command-arguments '() :type list))
 
 (defparameter *command-handlers* (make-hash-table :test #'equal))
 (defparameter *command-descriptions* (make-hash-table :test #'equal))
+(defparameter *command-machine-readable* (make-hash-table :test #'equal))
 (defparameter *command-order* '())
 
 (defun signal-cli-error (control-string &rest arguments)
@@ -37,13 +42,18 @@
   (error 'spectacl-error
          :message (apply #'format nil control-string arguments)))
 
+(defun signal-transport-error (control-string &rest arguments)
+  (error 'transport-error
+         :message (apply #'format nil control-string arguments)))
+
 (defun print-usage (&optional (stream *standard-output*))
-  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] <command> [arguments]~%")
+  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] [--format <format>] <command> [arguments]~%")
   (format stream "~%")
   (format stream "Global options:~%")
   (format stream "  --host <host>       Slynk/Swank host (default: ~A)~%" +default-host+)
   (format stream "  --port <port>       Slynk/Swank port (default: ~D)~%" +default-port+)
   (format stream "  --package <package> Default package for bare symbols (default: ~A)~%" +default-package+)
+  (format stream "  --format <format>   Output format: text, lisp, or json (default: text)~%")
   (format stream "  -h                  Show this help text~%")
   (format stream "~%")
   (format stream "Commands:~%")
@@ -81,6 +91,10 @@
   (format stream "  Use --package for bare names:~%")
   (format stream "    $ spectacl.exe --package spectacl symbol-info main~%")
   (format stream "~%")
+  (format stream "  Ask for machine-readable output when you need stable contracts:~%")
+  (format stream "    $ spectacl.exe --format json symbol-info spectacl:main~%")
+  (format stream "    $ spectacl.exe --format lisp find-definition spectacl:main~%")
+  (format stream "~%")
   (format stream "4. RECOMPILE WITHOUT RELOADING EVERYTHING~%")
   (format stream "~%")
   (format stream "    $ spectacl.exe recompile spectacl:main~%")
@@ -97,16 +111,22 @@
   (format stream "  - Commands accept package:symbol, package::symbol, or bare names.~%")
   (format stream "  - Bare names resolve in CL-USER unless --package is set.~%")
   (format stream "  - task run -- --help shows the full command surface through the dev wrapper.~%")
+  (format stream "  - --format text is human-oriented; --format lisp/json uses the shared machine envelope.~%")
   (finish-output stream))
 
-(defun register-command (name handler &key description)
+(defun register-command (name handler &key description machine-readable-p)
   (let ((key (string-downcase name)))
     (setf (gethash key *command-handlers*) handler)
+    (setf (gethash key *command-machine-readable*) (if machine-readable-p t nil))
     (when description
       (unless (member key *command-order* :test #'equal)
         (push key *command-order*))
       (setf (gethash key *command-descriptions*) description))
     key))
+
+(defun command-machine-readable-p (command-name)
+  (and command-name
+       (gethash (string-downcase command-name) *command-machine-readable*)))
 
 (defun require-exact-command-arguments (context expected-count synopsis)
   (let ((arguments (cli-context-command-arguments context)))
@@ -135,13 +155,26 @@
 (defun missing-option-value (option-name)
   (signal-cli-error "Missing value for option: ~A" option-name))
 
+(defun parse-format (value)
+  (cond
+    ((string-equal value "text")
+     :text)
+    ((string-equal value "lisp")
+     :lisp)
+    ((string-equal value "json")
+     :json)
+    (t
+     (signal-cli-error "Format must be one of: text, lisp, json"))))
+
 (defun parse-cli-arguments (arguments)
   (let ((host +default-host+)
         (port +default-port+)
         (package +default-package+)
+        (format +default-format+)
         (seen-host nil)
         (seen-port nil)
-        (seen-package nil))
+        (seen-package nil)
+        (seen-format nil))
     (loop while arguments
           for argument = (pop arguments)
           do (cond
@@ -163,9 +196,15 @@
                ((string= argument "--package")
                 (duplicate-option-p seen-package "--package")
                 (setf seen-package t)
-                (unless arguments
+               (unless arguments
                   (missing-option-value "--package"))
                 (setf package (pop arguments)))
+               ((string= argument "--format")
+                (duplicate-option-p seen-format "--format")
+                (setf seen-format t)
+                (unless arguments
+                  (missing-option-value "--format"))
+                (setf format (parse-format (pop arguments))))
                ((and (> (length argument) 2)
                      (char= (char argument 0) #\-)
                      (char= (char argument 1) #\-))
@@ -173,9 +212,10 @@
                (t
                 (return-from parse-cli-arguments
                   (make-cli-context
-                   :host host
+                  :host host
                    :port port
                    :package package
+                   :format format
                    :command argument
                    :command-arguments arguments)))))
     (signal-cli-error "Missing command")))
@@ -186,7 +226,22 @@
                        (gethash (string-downcase command-name) *command-handlers*))))
     (unless handler
       (signal-runtime-error "Unknown or unimplemented command: ~A" command-name))
-    (funcall handler context)))
+    (when (and (machine-readable-format-p context)
+               (not (command-machine-readable-p command-name)))
+      (return-from dispatch-command
+        (emit-unsupported-command-result context command-name)))
+    (if (machine-readable-format-p context)
+        (handler-case
+            (funcall handler context)
+          (transport-error (condition)
+            (emit-machine-result
+             context
+             (make-command-result
+              command-name
+              :transport-failed
+              :reason :transport-error
+              :message (spectacl-error-message condition)))))
+        (funcall handler context))))
 
 (defun run-cli (arguments)
   (let ((parsed-arguments (parse-cli-arguments arguments)))

@@ -5,32 +5,20 @@
 
 (defparameter +list-symbols-eof+ (gensym "LIST-SYMBOLS-EOF"))
 
-(defun emit-text (text)
-  (when (plusp (length text))
-    (write-string text)
-    (unless (char= (char text (1- (length text))) #\Newline)
-      (terpri)))
-  (finish-output)
-  0)
-
-(defun emit-lines (lines)
-  (dolist (line lines)
-    (format t "~A~%" line))
-  (finish-output)
-  0)
-
 (defun parse-printed-object (printed)
   (handler-case
       (multiple-value-bind (object position)
           (read-from-string printed)
         (unless (loop for index from position below (length printed)
                       always (whitespace-character-p (char printed index)))
-          (signal-runtime-error "Unexpected trailing data in remote response: ~A" printed))
+          (signal-transport-error
+           "Unexpected trailing data in remote response: ~A"
+           printed))
         object)
     (error (condition)
-      (signal-runtime-error "Unable to parse remote response: ~A~%Payload: ~A"
-                            condition
-                            printed))))
+      (signal-transport-error "Unable to parse remote response: ~A~%Payload: ~A"
+                              condition
+                              printed))))
 
 (defun execute-query-form (context form)
   (multiple-value-bind (output value)
@@ -39,7 +27,7 @@
                        form
                        :package-name (cli-context-package context))
     (unless (string= output "")
-      (signal-runtime-error "Unexpected output from remote query: ~A" output))
+      (signal-transport-error "Unexpected output from remote query: ~A" output))
     (parse-printed-object value)))
 
 (defun normalize-response-status (response)
@@ -66,7 +54,7 @@
                          (setf (gethash node symbol-cache)
                                (intern (symbol-name node) target-package))))))
                  (t
-                   node))))
+                  node))))
       (sanitize form))))
 
 (defun remote-helper-remote-function-definition ()
@@ -140,14 +128,15 @@
         (t
          nil)))))
 
-(defun remote-helper-location-to-string-definition ()
-  '(location-to-string (location)
+(defun remote-helper-location-source-definition ()
+  '(location-source (location)
     (let ((file-name (and (consp location) (location-file-name location)))
           (offset (and (consp location) (location-offset location))))
       (when file-name
-        (if offset
-            (format nil "~A:~D" file-name offset)
-            file-name)))))
+        (let ((source (list :file file-name)))
+          (when offset
+            (setf source (append source (list :offset offset))))
+          source)))))
 
 (defun remote-helper-definition-locations-definition ()
   '(definition-locations (symbol)
@@ -155,7 +144,7 @@
                                     "FIND-DEFINITIONS-FOR-EMACS"
                                     (canonical-symbol-name symbol))))
       (remove nil
-              (mapcar (lambda (entry) (location-to-string (second entry)))
+              (mapcar (lambda (entry) (location-source (second entry)))
                       definitions)))))
 
 (defun remote-helper-xref-references-definition ()
@@ -168,7 +157,7 @@
           :not-implemented
           (mapcar (lambda (entry)
                     (cons (first entry)
-                          (location-to-string (second entry))))
+                          (location-source (second entry))))
                   xrefs)))))
 
 (defun remote-helper-definitions ()
@@ -179,7 +168,7 @@
         (remote-helper-canonical-symbol-name-definition)
         (remote-helper-location-file-name-definition)
         (remote-helper-location-offset-definition)
-        (remote-helper-location-to-string-definition)
+        (remote-helper-location-source-definition)
         (remote-helper-definition-locations-definition)
         (remote-helper-xref-references-definition)))
 
@@ -285,32 +274,108 @@
              '(:status :xref-not-implemented)
              (list :status :ok :references references)))))))
 
-(defun sort-references (references)
+(defun normalize-location-list (locations)
+  (mapcar #'normalize-source-location locations))
+
+(defun normalize-reference-records (references)
+  (mapcar (lambda (reference)
+            (list :name (car reference)
+                  :source (normalize-source-location (cdr reference))))
+          references))
+
+(defun sort-reference-records (references)
   (sort (copy-list references)
         (lambda (left right)
-          (let ((left-name (car left))
-                (right-name (car right))
-                (left-location (or (cdr left) ""))
-                (right-location (or (cdr right) "")))
+          (let ((left-name (getf left :name))
+                (right-name (getf right :name))
+                (left-location (or (source-location-text (getf left :source)) ""))
+                (right-location (or (source-location-text (getf right :source)) "")))
             (or (string< left-name right-name)
                 (and (string= left-name right-name)
                      (string< left-location right-location)))))))
 
-(defun render-reference (reference)
+(defun render-reference-line (reference)
   (format nil "(~S . ~A)"
-          (car reference)
-          (if (cdr reference)
-              (format nil "~S" (cdr reference))
+          (getf reference :name)
+          (if (getf reference :source)
+              (format nil "~S" (source-location-text (getf reference :source)))
               "NIL")))
 
-(defun emit-definition-location (symbol-name locations)
-  (let ((location (first locations)))
-    (if location
-        (emit-text location)
-        (emit-text (format nil "No source location for ~A" symbol-name)))))
-
 (defun render-reference-lines (references)
-  (mapcar #'render-reference (sort-references references)))
+  (mapcar #'render-reference-line (sort-reference-records references)))
+
+(defun find-definition-command-result (symbol-name response)
+  (case (normalize-response-status response)
+    (:ok
+     (let ((locations (normalize-location-list (getf response :locations))))
+       (if locations
+           (make-command-result
+            "find-definition"
+            :ok
+            :result (list :symbol symbol-name
+                          :locations locations))
+           (make-command-result
+            "find-definition"
+            :no-source
+            :reason :no-source-location
+            :message (format nil "No source location for ~A" symbol-name)
+            :result (list :symbol symbol-name
+                          :locations '())))))
+    (:symbol-not-found
+     (make-command-result
+      "find-definition"
+      :not-found
+      :reason :symbol-not-found
+      :message "Symbol not found"
+      :result (list :symbol symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected find-definition response: ~S" response))))
+
+(defun emit-find-definition-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-text
+      (source-location-text
+       (first (getf (getf result :result) :locations)))))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun find-refs-command-result (symbol-name response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "find-refs"
+      :ok
+      :result (list :symbol symbol-name
+                    :references (normalize-reference-records
+                                 (getf response :references)))))
+    (:symbol-not-found
+     (make-command-result
+      "find-refs"
+      :not-found
+      :reason :symbol-not-found
+      :message "Symbol not found"
+      :result (list :symbol symbol-name)))
+    (:xref-not-implemented
+     (make-command-result
+      "find-refs"
+      :unsupported
+      :reason :xref-not-implemented
+      :message "Xref support is not available in the connected image"
+      :result (list :symbol symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected find-refs response: ~S" response))))
+
+(defun emit-find-refs-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-lines
+      (render-reference-lines
+       (getf (getf result :result) :references))))
+    (:unsupported
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
 
 (defun handle-signature-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "signature <symbol>"))
@@ -371,32 +436,23 @@
 (defun handle-find-definition-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "find-definition <symbol>"))
          (symbol-name (first arguments))
-         (response (execute-query-form context
-                                       (make-find-definition-form symbol-name
-                                                                  (cli-context-package context)))))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-definition-location symbol-name (getf response :locations)))
-      (:symbol-not-found
-       (emit-text "Symbol not found"))
-      (t
-        (signal-runtime-error "Unexpected find-definition response: ~S" response)))))
+         (result (find-definition-command-result
+                  symbol-name
+                  (execute-query-form context
+                                      (make-find-definition-form
+                                       symbol-name
+                                       (cli-context-package context))))))
+    (emit-command-result context result #'emit-find-definition-text)))
 
 (defun handle-find-refs-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "find-refs <symbol>"))
          (symbol-name (first arguments))
-         (response (execute-query-form context
-                                       (make-find-refs-form symbol-name
-                                                            (cli-context-package context)))))
-    (case (normalize-response-status response)
-      (:ok
-       (emit-lines (render-reference-lines (getf response :references))))
-      (:symbol-not-found
-       (emit-text "Symbol not found"))
-      (:xref-not-implemented
-       (signal-runtime-error "Xref support is not available in the connected image"))
-      (t
-       (signal-runtime-error "Unexpected find-refs response: ~S" response)))))
+         (result (find-refs-command-result
+                  symbol-name
+                  (execute-query-form context
+                                      (make-find-refs-form symbol-name
+                                                           (cli-context-package context))))))
+    (emit-command-result context result #'emit-find-refs-text)))
 
 (defun handle-eval-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "eval <form>"))
@@ -462,7 +518,13 @@
 (register-command "doc" #'handle-doc-command :description "docstring")
 (register-command "describe" #'handle-describe-command :description "full describe (good for classes/generics)")
 (register-command "apropos" #'handle-apropos-command :description "search symbols by substring")
-(register-command "find-definition" #'handle-find-definition-command :description "source file and offset")
-(register-command "find-refs" #'handle-find-refs-command :description "all call sites")
+(register-command "find-definition"
+                  #'handle-find-definition-command
+                  :description "source file and offset"
+                  :machine-readable-p t)
+(register-command "find-refs"
+                  #'handle-find-refs-command
+                  :description "all call sites"
+                  :machine-readable-p t)
 (register-command "eval" #'handle-eval-command :description "evaluate an arbitrary form")
 (register-command "list-symbols" #'handle-list-symbols-command :description "all top-level definitions in a file")

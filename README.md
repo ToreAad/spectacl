@@ -33,6 +33,50 @@ The current first-pass command surface is:
 All symbol-accepting commands support `package:symbol`, `package::symbol`, or
 bare names resolved through `--package` (default `CL-USER`).
 
+## Output Formats
+
+`text` remains the default for shell use. Core query, introspection,
+recompile, and edit commands also support:
+
+- `--format lisp`
+- `--format json`
+
+Machine-readable output uses one shared envelope:
+
+```lisp
+(:ok t
+ :command "symbol-info"
+ :status :ok
+ :result (:symbol "SPECTACL:MAIN"
+          :source (:file "src/main.lisp" :offset 1 :line 1 :column 1)))
+```
+
+```json
+{"ok":true,"command":"symbol-info","status":"ok","result":{"symbol":"SPECTACL:MAIN","source":{"file":"src/main.lisp","offset":1,"line":1,"column":1}}}
+```
+
+The normalized status set is:
+
+- `ok`
+- `not-found`
+- `no-source`
+- `unsupported`
+- `read-error`
+- `compile-failed`
+- `load-failed`
+- `transport-failed`
+
+Machine-readable coverage in this pass includes:
+
+- `find-definition`, `find-refs`
+- `symbol-info`, `list-package-symbols`, `methods`, `class-info`
+- `macroexpand`, `find-variable-refs`, `list-packages`, `loaded-systems`
+- `recompile`, `recompile-file`
+- `replace-symbol`, `insert-before`, `insert-after`
+
+Commands outside that set keep their existing text behavior and return an
+explicit `unsupported` envelope under `--format lisp|json`.
+
 ## Layout
 
 - `src/package.lisp`: package definition and exported entrypoints

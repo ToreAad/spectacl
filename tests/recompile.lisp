@@ -192,13 +192,13 @@
                       "sample.lisp"
                       nil)
                     captured-call))
-         (is (equal '(:status :ok
-                      :successp t
-                      :duration 0.25
-                      :notes ((:message "style"
-                               :severity :style-warning
-                               :location "sample.lisp:17")))
-                    response)))))))
+          (is (equal '(:status :ok
+                       :successp t
+                       :duration 0.25
+                       :notes ((:message "style"
+                                 :severity :style-warning
+                                 :source (:file "sample.lisp" :offset 17))))
+                     response)))))))
 
 (test make-recompile-file-form-loads-fasl-and-normalizes-notes
   (let (captured-compile-call loaded-fasl)
@@ -230,16 +230,16 @@
                 (spectacl::make-recompile-file-form "sample.lisp"))))
          (is (equal '("sample.lisp" t) captured-compile-call))
          (is (string= "sample.fasl" loaded-fasl))
-         (is (equal '(:status :ok
-                      :successp t
-                      :duration 0.5
-                      :faslfile "sample.fasl"
-                      :loaded t
-                      :message nil
-                      :notes ((:message "warning"
-                               :severity :warning
-                               :location "sample.lisp:41")))
-                    response)))))))
+          (is (equal '(:status :ok
+                       :successp t
+                       :duration 0.5
+                       :faslfile "sample.fasl"
+                       :loaded t
+                       :message nil
+                       :notes ((:message "warning"
+                                 :severity :warning
+                                 :source (:file "sample.lisp" :offset 41))))
+                     response)))))))
 
 (test recompile-file-load-failure-is-nonzero
   (call-main-with-temp-source
@@ -260,4 +260,25 @@
        (is (string= "" stdout))
        (is (search "Load failed for" stderr))
        (is (search "load boom" stderr))
+       (is (null remaining))))))
+
+(test recompile-file-json-envelope
+  (call-main-with-temp-source
+   "(defun from-file () 1)\n"
+   (lambda (path)
+     (multiple-value-bind (exit-code stdout stderr forms remaining)
+         (capture-main-run-with-scripted-slynk
+          (list "--format" "json" "recompile-file" (namestring path))
+          (list (list :value '(:status :ok
+                               :successp t
+                               :duration 0.3
+                               :loaded t
+                               :faslfile "sample.fasl"
+                               :notes nil))))
+       (declare (ignore forms))
+       (is (= 0 exit-code))
+       (is (search "\"command\":\"recompile-file\"" stdout))
+       (is (search "\"status\":\"ok\"" stdout))
+       (is (search "\"faslfile\":\"sample.fasl\"" stdout))
+       (is (string= "" stderr))
        (is (null remaining))))))

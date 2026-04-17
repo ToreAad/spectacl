@@ -8,6 +8,7 @@
     (is (string= "localhost" (spectacl::cli-context-host context)))
     (is (= 4005 (spectacl::cli-context-port context)))
     (is (string= "CL-USER" (spectacl::cli-context-package context)))
+    (is (eq :text (spectacl::cli-context-format context)))
     (is (string= "inspect" (spectacl::cli-context-command context)))
     (is (equal '("target") (spectacl::cli-context-command-arguments context)))))
 
@@ -20,13 +21,25 @@
                   '("--host" "example.com"
                     "--port" "4010"
                     "--package" "MY-PACKAGE"
+                    "--format" "json"
                     "signature"
                     "thing"))))
     (is (string= "example.com" (spectacl::cli-context-host context)))
     (is (= 4010 (spectacl::cli-context-port context)))
     (is (string= "MY-PACKAGE" (spectacl::cli-context-package context)))
+    (is (eq :json (spectacl::cli-context-format context)))
     (is (string= "signature" (spectacl::cli-context-command context)))
     (is (equal '("thing") (spectacl::cli-context-command-arguments context)))))
+
+(test parse-cli-invalid-format-error
+  (let ((condition (capture-spectacl-error
+                    (lambda ()
+                      (spectacl::parse-cli-arguments
+                       '("--format" "yaml" "cmd"))))))
+    (is (typep condition 'spectacl::spectacl-error))
+    (is (string= "Format must be one of: text, lisp, json"
+                 (spectacl::spectacl-error-message condition)))
+    (is-true (spectacl::spectacl-error-show-usage-p condition))))
 
 (test parse-cli-duplicate-option-error
   (let ((condition (capture-spectacl-error
