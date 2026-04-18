@@ -4,6 +4,9 @@
   '((:ok . 0)
     (:not-found . 0)
     (:no-source . 0)
+    (:no-debugger . 1)
+    (:session-not-found . 1)
+    (:frame-not-found . 1)
     (:unsupported . 1)
     (:read-error . 1)
     (:compile-failed . 1)
@@ -18,6 +21,10 @@
     "locations"
     "references"
     "diagnostics"
+    "frames"
+    "locals"
+    "catch-tags"
+    "restarts"
     "qualifiers"
     "specializers"
     "initargs"

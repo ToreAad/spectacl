@@ -2,6 +2,32 @@
 
 (in-suite transport-suite)
 
+(defun capture-transport-error (thunk)
+  (handler-case
+      (progn
+        (funcall thunk)
+        nil)
+    (spectacl::transport-error (condition)
+      condition)))
+
+(defun call-with-binary-input-stream (octets thunk)
+  (let ((path (merge-pathnames (format nil "spectacl-transport-~A.bin" (gensym))
+                               (uiop:temporary-directory))))
+    (unwind-protect
+         (progn
+           (with-open-file (stream path
+                                   :direction :output
+                                   :element-type '(unsigned-byte 8)
+                                   :if-exists :supersede
+                                   :if-does-not-exist :create)
+             (write-sequence octets stream))
+           (with-open-file (stream path
+                                   :direction :input
+                                   :element-type '(unsigned-byte 8))
+             (funcall thunk stream)))
+      (when (probe-file path)
+        (delete-file path)))))
+
 (test make-eval-request
   (is (string=
        "(:emacs-rex (swank:eval-and-grab-output \"(+ 1 2)\") \"CL-USER\" T 1)"
@@ -29,3 +55,63 @@
     (is-false status)
     (is-false output)
     (is-false value)))
+
+(test parse-return-frame-malformed-return-signals-protocol-parse-failed
+  (let ((condition
+          (capture-transport-error
+           (lambda ()
+             (spectacl::parse-return-frame
+              "(:return :thread :oops 1)"
+              :host "localhost"
+              :port 4005
+              :timeout-ms 50)))))
+    (is (typep condition 'spectacl::transport-error))
+    (is (eq :protocol-parse-failed
+            (spectacl::transport-error-reason condition)))
+    (is (eq :parse-response
+            (getf (spectacl::transport-error-result condition) :phase)))
+    (is (search "Malformed Slynk return frame"
+                (spectacl::spectacl-error-message condition)))))
+
+(test parse-frame-header-invalid-hex-signals-protocol-parse-failed
+  (let ((condition
+          (capture-transport-error
+           (lambda ()
+             (spectacl::parse-frame-header "ZZZZZZ" "localhost" 4005 125)))))
+    (is (typep condition 'spectacl::transport-error))
+    (is (eq :protocol-parse-failed
+            (spectacl::transport-error-reason condition)))
+    (is (eq :read-header
+            (getf (spectacl::transport-error-result condition) :phase)))
+    (is (search "ZZZZZZ" (spectacl::spectacl-error-message condition)))))
+
+(test read-exactly-eof-is-partial-response
+  (call-with-binary-input-stream
+   #(1 2)
+   (lambda (stream)
+     (let ((condition
+             (capture-transport-error
+              (lambda ()
+                (spectacl::read-exactly stream 3 "localhost" 4005 nil nil :read-payload)))))
+       (is (typep condition 'spectacl::transport-error))
+       (is (eq :partial-response
+               (spectacl::transport-error-reason condition)))
+       (is (= 3 (getf (spectacl::transport-error-result condition) :expected-octets)))
+       (is (= 2 (getf (spectacl::transport-error-result condition) :received-octets)))))))
+
+(test expired-deadline-signals-timeout
+  (let ((condition
+          (capture-transport-error
+           (lambda ()
+             (spectacl::call-with-deadline
+              (1- (get-internal-real-time))
+              "localhost"
+              4005
+              25
+              :read-response
+              (lambda () :ok))))))
+    (is (typep condition 'spectacl::transport-error))
+    (is (eq :timeout (spectacl::transport-error-reason condition)))
+    (is (= 25 (getf (spectacl::transport-error-result condition) :timeout-ms)))
+    (is (eq :read-response
+            (getf (spectacl::transport-error-result condition) :phase)))))

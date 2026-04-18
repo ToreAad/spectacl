@@ -8,6 +8,7 @@
     (is (string= "localhost" (spectacl::cli-context-host context)))
     (is (= 4005 (spectacl::cli-context-port context)))
     (is (string= "CL-USER" (spectacl::cli-context-package context)))
+    (is-false (spectacl::cli-context-timeout-ms context))
     (is (eq :text (spectacl::cli-context-format context)))
     (is (string= "inspect" (spectacl::cli-context-command context)))
     (is (equal '("target") (spectacl::cli-context-command-arguments context)))))
@@ -21,12 +22,14 @@
                   '("--host" "example.com"
                     "--port" "4010"
                     "--package" "MY-PACKAGE"
+                    "--timeout-ms" "2500"
                     "--format" "json"
                     "signature"
                     "thing"))))
     (is (string= "example.com" (spectacl::cli-context-host context)))
     (is (= 4010 (spectacl::cli-context-port context)))
     (is (string= "MY-PACKAGE" (spectacl::cli-context-package context)))
+    (is (= 2500 (spectacl::cli-context-timeout-ms context)))
     (is (eq :json (spectacl::cli-context-format context)))
     (is (string= "signature" (spectacl::cli-context-command context)))
     (is (equal '("thing") (spectacl::cli-context-command-arguments context)))))
@@ -58,6 +61,16 @@
                        '("--port" "abc" "cmd"))))))
     (is (typep condition 'spectacl::spectacl-error))
     (is (string= "Port must be an integer: abc"
+                 (spectacl::spectacl-error-message condition)))
+    (is-true (spectacl::spectacl-error-show-usage-p condition))))
+
+(test parse-cli-invalid-timeout-error
+  (let ((condition (capture-spectacl-error
+                    (lambda ()
+                      (spectacl::parse-cli-arguments
+                       '("--timeout-ms" "0" "cmd"))))))
+    (is (typep condition 'spectacl::spectacl-error))
+    (is (string= "Timeout must be a positive integer in milliseconds: 0"
                  (spectacl::spectacl-error-message condition)))
     (is-true (spectacl::spectacl-error-show-usage-p condition))))
 

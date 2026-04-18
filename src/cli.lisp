@@ -4,6 +4,7 @@
 (defparameter +default-port+ 4005)
 (defparameter +default-package+ "CL-USER")
 (defparameter +default-format+ :text)
+(defparameter +default-timeout-ms+ nil)
 
 (define-condition spectacl-error (error)
   ((message
@@ -18,12 +19,21 @@
     :initform nil
     :reader spectacl-error-show-usage-p)))
 
-(define-condition transport-error (spectacl-error) ())
+(define-condition transport-error (spectacl-error)
+  ((reason
+    :initarg :reason
+    :initform :connection-failed
+    :reader transport-error-reason)
+   (result
+    :initarg :result
+    :initform nil
+    :reader transport-error-result)))
 
 (defstruct cli-context
   (host +default-host+ :type string)
   (port +default-port+ :type integer)
   (package +default-package+ :type string)
+  (timeout-ms +default-timeout-ms+ :type (or null integer))
   (format +default-format+ :type keyword)
   (command nil :type (or null string))
   (command-arguments '() :type list))
@@ -42,17 +52,50 @@
   (error 'spectacl-error
          :message (apply #'format nil control-string arguments)))
 
+(defun maybe-append-field (plist key value &key include-nil)
+  (if (or include-nil value)
+      (append plist (list key value))
+      plist))
+
+(defun make-transport-result (&key host port timeout-ms phase payload raw-frames errno)
+  (let ((result '()))
+    (setf result (maybe-append-field result :host host))
+    (setf result (maybe-append-field result :port port))
+    (setf result (maybe-append-field result :timeout-ms timeout-ms))
+    (setf result (maybe-append-field result :phase phase))
+    (setf result (maybe-append-field result :payload payload))
+    (setf result (maybe-append-field result :raw-frames raw-frames))
+    (setf result (maybe-append-field result :errno errno))
+    result))
+
+(defun cli-context-transport-result (context &key phase payload raw-frames errno)
+  (make-transport-result :host (and context (cli-context-host context))
+                         :port (and context (cli-context-port context))
+                         :timeout-ms (and context (cli-context-timeout-ms context))
+                         :phase phase
+                         :payload payload
+                         :raw-frames raw-frames
+                         :errno errno))
+
+(defun signal-detailed-transport-error (reason result control-string &rest arguments)
+  (error 'transport-error
+         :reason reason
+         :result result
+         :message (apply #'format nil control-string arguments)))
+
 (defun signal-transport-error (control-string &rest arguments)
   (error 'transport-error
+         :reason :connection-failed
          :message (apply #'format nil control-string arguments)))
 
 (defun print-usage (&optional (stream *standard-output*))
-  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] [--format <format>] <command> [arguments]~%")
+  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] [--timeout-ms <ms>] [--format <format>] <command> [arguments]~%")
   (format stream "~%")
   (format stream "Global options:~%")
   (format stream "  --host <host>       Slynk/Swank host (default: ~A)~%" +default-host+)
   (format stream "  --port <port>       Slynk/Swank port (default: ~D)~%" +default-port+)
   (format stream "  --package <package> Default package for bare symbols (default: ~A)~%" +default-package+)
+  (format stream "  --timeout-ms <ms>   Remote operation timeout in milliseconds (default: none)~%")
   (format stream "  --format <format>   Output format: text, lisp, or json (default: text)~%")
   (format stream "  -h                  Show this help text~%")
   (format stream "~%")
@@ -75,6 +118,7 @@
   (format stream "    $ task dev~%")
   (format stream "~%")
   (format stream "  spectacl defaults to localhost:4005. Override with --host / --port when needed.~%")
+  (format stream "  Use --timeout-ms to fail slow remote calls instead of waiting indefinitely.~%")
   (format stream "~%")
   (format stream "2. CHECK THE CONNECTION~%")
   (format stream "~%")
@@ -95,12 +139,19 @@
   (format stream "    $ spectacl.exe --format json symbol-info spectacl:main~%")
   (format stream "    $ spectacl.exe --format lisp find-definition spectacl:main~%")
   (format stream "~%")
-  (format stream "4. RECOMPILE WITHOUT RELOADING EVERYTHING~%")
+  (format stream "4. INSPECT A LIVE DEBUGGER STOP~%")
+  (format stream "~%")
+  (format stream "  When the image is stopped in the debugger, attach first and reuse the returned session id:~%")
+  (format stream "    $ spectacl.exe debugger-attach~%")
+  (format stream "    $ spectacl.exe backtrace dbg-1~%")
+  (format stream "    $ spectacl.exe frame-locals dbg-1 0~%")
+  (format stream "~%")
+  (format stream "5. RECOMPILE WITHOUT RELOADING EVERYTHING~%")
   (format stream "~%")
   (format stream "    $ spectacl.exe recompile spectacl:main~%")
   (format stream "    $ spectacl.exe recompile-file src/main.lisp~%")
   (format stream "~%")
-  (format stream "5. EDIT TOP-LEVEL FORMS SAFELY~%")
+  (format stream "6. EDIT TOP-LEVEL FORMS SAFELY~%")
   (format stream "~%")
   (format stream "    $ spectacl.exe replace-symbol --recompile spectacl:main new-form.lisp~%")
   (format stream "    $ spectacl.exe insert-before spectacl:main helper-form.lisp~%")
@@ -148,6 +199,17 @@
     (parse-error ()
       (signal-cli-error "Port must be an integer: ~A" value))))
 
+(defun parse-timeout-ms (value)
+  (handler-case
+      (let ((timeout-ms (parse-integer value)))
+        (unless (plusp timeout-ms)
+          (signal-cli-error "Timeout must be a positive integer in milliseconds: ~A"
+                            value))
+        timeout-ms)
+    (parse-error ()
+      (signal-cli-error "Timeout must be a positive integer in milliseconds: ~A"
+                        value))))
+
 (defun duplicate-option-p (seen-option option-name)
   (when seen-option
     (signal-cli-error "Duplicate option: ~A" option-name)))
@@ -170,10 +232,12 @@
   (let ((host +default-host+)
         (port +default-port+)
         (package +default-package+)
+        (timeout-ms +default-timeout-ms+)
         (format +default-format+)
         (seen-host nil)
         (seen-port nil)
         (seen-package nil)
+        (seen-timeout-ms nil)
         (seen-format nil))
     (loop while arguments
           for argument = (pop arguments)
@@ -199,6 +263,12 @@
                (unless arguments
                   (missing-option-value "--package"))
                 (setf package (pop arguments)))
+               ((string= argument "--timeout-ms")
+                (duplicate-option-p seen-timeout-ms "--timeout-ms")
+                (setf seen-timeout-ms t)
+                (unless arguments
+                  (missing-option-value "--timeout-ms"))
+                (setf timeout-ms (parse-timeout-ms (pop arguments))))
                ((string= argument "--format")
                 (duplicate-option-p seen-format "--format")
                 (setf seen-format t)
@@ -215,6 +285,7 @@
                   :host host
                    :port port
                    :package package
+                   :timeout-ms timeout-ms
                    :format format
                    :command argument
                    :command-arguments arguments)))))
@@ -239,8 +310,9 @@
              (make-command-result
               command-name
               :transport-failed
-              :reason :transport-error
-              :message (spectacl-error-message condition)))))
+              :reason (transport-error-reason condition)
+              :message (spectacl-error-message condition)
+              :result (transport-error-result condition)))))
         (funcall handler context))))
 
 (defun run-cli (arguments)

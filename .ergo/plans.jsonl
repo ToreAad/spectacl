@@ -60,3 +60,11 @@
 {"type":"claim","ts":"2026-04-17T20:55:36.7866699Z","data":{"id":"MODR37","agent_id":"gpt-5-codex@codex","ts":"2026-04-17T20:55:36.7866699Z"}}
 {"type":"state","ts":"2026-04-17T20:55:36.7866699Z","data":{"id":"MODR37","state":"doing","ts":"2026-04-17T20:55:36.7866699Z"}}
 {"type":"state","ts":"2026-04-17T21:47:52.4355486Z","data":{"id":"MODR37","state":"done","ts":"2026-04-17T21:47:52.4355486Z"}}
+{"type":"claim","ts":"2026-04-18T19:47:30.5937058Z","data":{"id":"CVRV47","agent_id":"gpt-5-codex@codex","ts":"2026-04-18T19:47:30.5937058Z"}}
+{"type":"state","ts":"2026-04-18T19:47:30.5937058Z","data":{"id":"CVRV47","state":"doing","ts":"2026-04-18T19:47:30.5937058Z"}}
+{"type":"result","ts":"2026-04-18T20:02:22.9702116Z","data":{"task_id":"CVRV47","summary":"Add timeout-aware transport reasons and recompile diagnostic coverage","path":"src\\transport.lisp","sha256_at_attach":"2ed7824f2715b6613c1c43ee747816d48eaa387e71a8516be150e0bfaef958c6","mtime_at_attach":"2026-04-18T20:00:25.4768306Z","git_commit_at_attach":"169eb9c799c7a6d04e8039c7df9dcd835361a6fc","ts":"2026-04-18T20:02:22.9702116Z"}}
+{"type":"state","ts":"2026-04-18T20:02:22.9856518Z","data":{"id":"CVRV47","state":"done","ts":"2026-04-18T20:02:22.9856518Z"}}
+{"type":"claim","ts":"2026-04-18T20:17:58.7203756Z","data":{"id":"EKTZQX","agent_id":"gpt-5-codex@codex","ts":"2026-04-18T20:17:58.7203756Z"}}
+{"type":"state","ts":"2026-04-18T20:17:58.7203756Z","data":{"id":"EKTZQX","state":"doing","ts":"2026-04-18T20:17:58.7203756Z"}}
+{"type":"result","ts":"2026-04-18T20:32:57.237278Z","data":{"task_id":"EKTZQX","summary":"Add debugger attach snapshots and inspection commands","path":"src\\query.lisp","sha256_at_attach":"a32ad490cd07af4700bb6f013a66f425f3cd6b7447deb521153b74c732892e94","mtime_at_attach":"2026-04-18T20:30:06.4555679Z","git_commit_at_attach":"169eb9c799c7a6d04e8039c7df9dcd835361a6fc","ts":"2026-04-18T20:32:57.237278Z"}}
+{"type":"state","ts":"2026-04-18T20:32:57.2521654Z","data":{"id":"EKTZQX","state":"done","ts":"2026-04-18T20:32:57.2521654Z"}}

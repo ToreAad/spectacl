@@ -9,8 +9,9 @@
     (unwind-protect
          (progn
            (setf (symbol-function 'spectacl::eval-with-slynk)
-                 (lambda (host port form &key package-name)
+                 (lambda (host port form &key package-name timeout-ms)
                    (declare (ignore host port package-name))
+                   (declare (ignore timeout-ms))
                    (push form captured-forms)
                    (unless remaining
                      (error "No scripted Slynk response available."))
@@ -129,6 +130,7 @@
          (is (search "Compilation failed for CL-USER:SMOKE-TARGET" stderr))
          (is (search "Compiler notes: 1 error, 1 warning" stderr))
          (is (search "error: boom (sample.lisp:2)" stderr))
+         (is-false (search "warning: unused variable" stderr))
          (is-false (search "Usage: spectacl" stderr))
          (is (null remaining)))))))
 
@@ -282,3 +284,37 @@
        (is (search "\"faslfile\":\"sample.fasl\"" stdout))
        (is (string= "" stderr))
        (is (null remaining))))))
+
+(test recompile-json-failure-includes-structured-diagnostics
+  (call-main-with-temp-source
+   "(defun smoke-target () 1)\n"
+   (lambda (path)
+     (let ((location (format nil "~A:1" (namestring path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            '("--format" "json" "recompile" "smoke-target")
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))
+                  (list :value `(:status :compile-failed
+                                 :successp nil
+                                 :duration 0.2
+                                 :notes ((:message "boom"
+                                          :severity :error
+                                          :location ,location)
+                                         (:message "unused variable"
+                                          :severity :warning
+                                          :location nil))))))
+         (declare (ignore forms))
+         (is (= 1 exit-code))
+         (is (search "\"command\":\"recompile\"" stdout))
+         (is (search "\"status\":\"compile-failed\"" stdout))
+         (is (search "\"diagnostics\":[" stdout))
+         (is (search "\"severity\":\"error\"" stdout))
+         (is (search "\"message\":\"boom\"" stdout))
+         (is (search "\"file\":\"" stdout))
+         (is (search "\"offset\":1" stdout))
+         (is (search "\"line\":1" stdout))
+         (is (search "\"column\":1" stdout))
+         (is (string= "" stderr))
+         (is (null remaining)))))))
