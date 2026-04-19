@@ -155,7 +155,7 @@ Normalized source locations use a structured object instead of a flat string:
 This pass applies machine-readable coverage to:
 
 - `find-definition`, `find-refs`
-- `symbol-info`, `list-package-symbols`, `methods`, `class-info`
+- `symbol-info`, `list-package-symbols`, `methods`, `class-info`, `class-of`, `slots`, `subclasses`
 - `macroexpand`, `find-variable-refs`, `list-packages`, `loaded-systems`
 - `recompile`, `recompile-file`
 - `replace-symbol`, `insert-before`, `insert-after`
@@ -227,13 +227,18 @@ Uses `slynk:xref :calls`. Returns one `(name . location)` pair per line.
 $ spectacl find-refs my-project:process-batch
 ```
 
-#### `eval <form>`
+#### `eval [--stdin] <form>`
 
 Evaluates an arbitrary Lisp form in the image and returns the result. Escape
 hatch for anything not covered by the named commands.
 
+`--stdin` reads exactly one top-level form from standard input. This is the
+preferred workflow for agents that want to avoid shell quoting or temporary
+files when piping generated forms.
+
 ```
 $ spectacl eval "(mapcar #'symbol-name (list 'foo 'bar))"
+$ printf "(+ 1 2)\n" | spectacl eval --stdin
 ```
 
 #### `list-symbols <file>`
@@ -335,6 +340,24 @@ $ spectacl class-info my-project:batch-result
 (:slot "ERRORS" :initargs (":ERRORS") :readers ("BATCH-RESULT-ERRORS"))
 ```
 
+#### `class-of <form>`
+
+Evaluates a form in the connected image and returns the runtime class of the
+result in a structured form. This is a lightweight way for an agent to confirm
+what an object actually is before deciding whether class metadata or slot
+inspection is the next step.
+
+#### `slots <form>`
+
+Evaluates a form and returns effective slot values for the resulting object.
+Each slot result should include the slot name, whether it is bound, and a
+conservatively printed value when bound.
+
+#### `subclasses <class>`
+
+Returns direct subclasses of the named class. The first pass stays direct-only
+so the result shape is stable and predictable.
+
 #### `macroexpand <form>`
 
 Expands a form in the running image so the agent can inspect macro-generated
@@ -427,7 +450,7 @@ find the end by reading characters and tracking:
 
 This logic runs in the CLI process on the local filesystem.
 
-#### `replace-symbol [--recompile] <symbol> <new-form-file>`
+#### `replace-symbol [--dry-run|--diff|--recompile [--rollback-on-compile-failure]] <symbol> <new-form-file>`
 
 Replaces the entire top-level definition of `<symbol>` with the contents of
 `<new-form-file>`.
@@ -435,27 +458,41 @@ Replaces the entire top-level definition of `<symbol>` with the contents of
 Steps:
 1. `find-definition` → file + offset
 2. Find form bounds (start, end)
-3. Read new form from `<new-form-file>`
-4. Write: `(subseq old 0 start) + new-form + (subseq old end)`
-5. If `--recompile` is present, compile the edited target form immediately
+3. Read exactly one top-level form from `<new-form-file>`
+4. For common defining forms (`defun`, `defmacro`, `defgeneric`,
+   `defmethod`, `defclass`, `defvar`, `defparameter`, `defconstant`),
+   reject replacements that do not preserve the same defining operator and
+   defined symbol
+5. Build the edited file contents and, if `--diff` is present, render a
+   unified diff without writing
+6. If `--dry-run` is present, report the preview without writing
+7. Otherwise write via sibling temp file + rename-over-target
+8. If `--recompile` is present, compile the edited target form immediately
+9. If recompilation fails and `--rollback-on-compile-failure` is present,
+   restore the original file contents with the same atomic write path
 
 Output policy:
 
+- `--dry-run`: print `Would replace <CANONICAL-SYMBOL> in <file>`
+- `--diff`: print the same preview line followed by a unified diff
 - Success without `--recompile`: `Replaced <CANONICAL-SYMBOL> in <file>`
 - Success with `--recompile`: print the edit success line, then the normal
   `recompile` success output
-- Recompile failure after the file write: keep the edited file on disk, exit 1,
-  and report that the edit succeeded but recompilation failed
+- Recompile failure after the file write without rollback: keep the edited file
+  on disk, exit 1, and report that the edit succeeded but recompilation failed
+- Recompile failure with rollback: restore the previous file contents, exit 1,
+  and report that recompilation failed and the edit was rolled back
 
-#### `insert-after [--recompile] <symbol> <new-form-file>`
+#### `insert-after [--dry-run|--diff|--recompile [--rollback-on-compile-failure]] <symbol> <new-form-file>`
 
 Inserts the contents of `<new-form-file>` after the closing paren of
 `<symbol>`'s definition, with a blank line separator.
 
 Steps are identical to `replace-symbol` except the splice point is `end` rather
-than `start..end`.
+than `start..end`, and no symbol-preserving validation is applied beyond the
+single-top-level-form check.
 
-#### `insert-before [--recompile] <symbol> <new-form-file>`
+#### `insert-before [--dry-run|--diff|--recompile [--rollback-on-compile-failure]] <symbol> <new-form-file>`
 
 Inserts content before the opening paren of `<symbol>`'s definition.
 
@@ -536,7 +573,8 @@ into its query, rather than calling `find-symbol` directly with a raw string:
 ### Structured Introspection Output
 
 The newer agent-facing introspection commands (`symbol-info`,
-`list-package-symbols`, `methods`, `class-info`, `find-variable-refs`,
+`list-package-symbols`, `methods`, `class-info`, `class-of`, `slots`,
+`subclasses`, `find-variable-refs`,
 `list-packages`, `loaded-systems`) should return stable property lists rather
 than free-form prose.
 
@@ -592,20 +630,23 @@ Use it to look up real runtime information rather than guessing.
   spectacl find-variable-refs <symbol> read/write/bind references for globals
   spectacl methods <symbol>            methods of a generic function
   spectacl class-info <symbol>         structured class and slot metadata
+  spectacl class-of <form>             runtime class of an evaluated form
+  spectacl slots <form>                effective slot values for an evaluated form
+  spectacl subclasses <class>          direct subclasses of a class
   spectacl macroexpand <form>          inspect macro expansion
   spectacl list-package-symbols <pkg>  discover exported symbols in a package
   spectacl list-packages               discover package contexts in the image
   spectacl loaded-systems              list ASDF systems present in the image
   spectacl list-symbols <file>         all top-level definitions in a file
-  spectacl replace-symbol [--recompile] <symbol> <new-form-file>
+  spectacl replace-symbol [--recompile] [--stdin] <symbol> [<new-form-file>]
                                        replace a top-level form from a file
-  spectacl insert-before [--recompile] <symbol> <new-form-file>
+  spectacl insert-before [--recompile] [--stdin] <symbol> [<new-form-file>]
                                        insert a form before a definition
-  spectacl insert-after [--recompile] <symbol> <new-form-file>
+  spectacl insert-after [--recompile] [--stdin] <symbol> [<new-form-file>]
                                        insert a form after a definition
   spectacl recompile <symbol>          recompile a single definition
   spectacl recompile-file <file>       recompile and reload a file
-  spectacl eval <form>                 evaluate an arbitrary form
+  spectacl eval [--stdin] <form>       evaluate an arbitrary form
 
   --host <host>                          Slynk/Swank host, default localhost
   --port <port>                          Slynk/Swank port, default 4005

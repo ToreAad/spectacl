@@ -5,7 +5,7 @@
 (defun make-printed-response (&rest pairs)
   (prin1-to-string pairs))
 
-(defun call-main-with-stub (arguments stub)
+(defun call-main-with-stub (arguments stub &key (stdin nil stdin-p))
   (let ((original (symbol-function 'spectacl::eval-with-slynk)))
     (unwind-protect
          (progn
@@ -13,7 +13,9 @@
                  (lambda (host port form &key package-name timeout-ms)
                    (declare (ignore timeout-ms))
                    (funcall stub host port form :package-name package-name)))
-           (capture-main-run arguments))
+           (if stdin-p
+               (capture-main-run arguments :stdin stdin)
+               (capture-main-run arguments)))
       (setf (symbol-function 'spectacl::eval-with-slynk) original))))
 
 (defun call-main-with-temp-source (content thunk)
@@ -398,6 +400,36 @@
     (is (= 0 exit-code))
     (is (string= (format nil "trace~%3~%") stdout))
     (is (string= "" stderr))))
+
+(test eval-command-reads-form-from-stdin
+  (let (captured-form)
+    (multiple-value-bind (exit-code stdout stderr)
+        (call-main-with-stub
+         '("eval" "--stdin")
+         (lambda (host port form &key package-name)
+           (declare (ignore host port package-name))
+           (setf captured-form form)
+           (values "" "42" '()))
+         :stdin (format nil "  (+ 19 23)~%"))
+      (is (= 0 exit-code))
+      (is (string= (format nil "42~%") stdout))
+      (is (string= "" stderr))
+      (is (string= "(+ 19 23)" captured-form)))))
+
+(test eval-command-stdin-and-inline-form-is-usage-error
+  (multiple-value-bind (exit-code stdout stderr)
+      (capture-main-run '("eval" "--stdin" "(+ 1 2)"))
+    (is (= 1 exit-code))
+    (is (string= "" stdout))
+    (is (search "Use either --stdin or an inline form" stderr))
+    (is (search "Usage: spectacl eval [--stdin] <form>" stderr))))
+
+(test eval-command-empty-stdin-is-runtime-error
+  (multiple-value-bind (exit-code stdout stderr)
+      (capture-main-run '("eval" "--stdin") :stdin "")
+    (is (= 1 exit-code))
+    (is (string= "" stdout))
+    (is (search "Standard input does not contain a top-level form" stderr))))
 
 (test list-symbols-discovers-supported-top-level-forms
   (let ((content

@@ -1,9 +1,12 @@
 (in-package #:spectacl-tests)
 
-(defun capture-main-run (arguments)
+(defun capture-main-run (arguments &key (stdin nil stdin-p))
   (let ((stdout (make-string-output-stream))
         (stderr (make-string-output-stream)))
-    (let ((*standard-output* stdout)
+    (let ((*standard-input* (if stdin-p
+                                (make-string-input-stream (or stdin ""))
+                                *standard-input*))
+          (*standard-output* stdout)
           (*error-output* stderr))
       (values (spectacl:main arguments)
               (get-output-stream-string stdout)

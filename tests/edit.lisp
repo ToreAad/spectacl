@@ -11,26 +11,56 @@
       (lambda (new-form-path)
         (funcall thunk source-path new-form-path))))))
 
+(defun edit-temp-artifacts (source-path)
+  (directory
+   (merge-pathnames ".spectacl-edit-*"
+                    (make-pathname :name nil :type nil :defaults source-path))))
+
 (test replace-symbol-command-updates-source-file
   (call-with-temp-edit-files
    (format nil "(defun smoke-target () 1)~%")
    "(defun smoke-target () 2)"
    (lambda (source-path new-form-path)
-     (let ((location (format nil "~A:1" (namestring source-path))))
+     (let ((location (format nil "~A:1" (namestring source-path)))
+           (artifacts-before (length (edit-temp-artifacts source-path))))
        (multiple-value-bind (exit-code stdout stderr forms remaining)
            (capture-main-run-with-scripted-slynk
             (list "replace-symbol" "smoke-target" (namestring new-form-path))
             (list (list :value `(:status :ok
                                  :symbol "CL-USER:SMOKE-TARGET"
                                  :location ,location))))
-         (declare (ignore forms))
          (is (= 0 exit-code))
          (is (string=
               (format nil "Replaced CL-USER:SMOKE-TARGET in ~A~%" (namestring source-path))
               stdout))
          (is (string= "" stderr))
          (is (null remaining))
+         (is (= 1 (length forms)))
          (is (string= (format nil "(defun smoke-target () 2)~%")
+                      (uiop:read-file-string source-path)))
+         (is (= artifacts-before
+                (length (edit-temp-artifacts source-path)))))))))
+
+(test replace-symbol-command-reads-new-form-from-stdin
+  (call-main-with-temp-source
+   (format nil "(defun smoke-target () 1)~%")
+   (lambda (source-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            '("replace-symbol" "--stdin" "smoke-target")
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location)))
+            :stdin (format nil "(defun smoke-target () 12)~%"))
+         (is (= 0 exit-code))
+         (is (string= (format nil "Replaced CL-USER:SMOKE-TARGET in ~A~%"
+                              (namestring source-path))
+                      stdout))
+         (is (string= "" stderr))
+         (is (= 1 (length forms)))
+         (is (null remaining))
+         (is (string= (format nil "(defun smoke-target () 12)~%")
                       (uiop:read-file-string source-path))))))))
 
 (test insert-before-command-adds-blank-line-separation
@@ -45,13 +75,13 @@
             (list (list :value `(:status :ok
                                  :symbol "CL-USER:BETA"
                                  :location ,location))))
-         (declare (ignore forms))
          (is (= 0 exit-code))
          (is (string=
               (format nil "Inserted before CL-USER:BETA in ~A~%" (namestring source-path))
               stdout))
          (is (string= "" stderr))
          (is (null remaining))
+         (is (= 1 (length forms)))
          (is (string=
               (format nil "(defun alpha () 1)~%~%(defun inserted () 0)~%~%(defun beta () 2)~%")
               (uiop:read-file-string source-path))))))))
@@ -68,13 +98,13 @@
             (list (list :value `(:status :ok
                                  :symbol "CL-USER:ALPHA"
                                  :location ,location))))
-         (declare (ignore forms))
          (is (= 0 exit-code))
          (is (string=
               (format nil "Inserted after CL-USER:ALPHA in ~A~%" (namestring source-path))
               stdout))
          (is (string= "" stderr))
          (is (null remaining))
+         (is (= 1 (length forms)))
          (is (string=
               (format nil "(defun alpha () 1)~C~C~C~C(defun inserted () 0)~C~C~C~C(defun beta () 2)~C~C"
                       #\Return #\Newline
@@ -83,6 +113,52 @@
                       #\Return #\Newline
                       #\Return #\Newline)
               (uiop:read-file-string source-path))))))))
+
+(test replace-symbol-command-dry-run-previews-without-writing
+  (call-with-temp-edit-files
+   (format nil "(defun smoke-target () 1)~%")
+   "(defun smoke-target () 2)"
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            (list "replace-symbol" "--dry-run" "smoke-target" (namestring new-form-path))
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))))
+         (is (= 0 exit-code))
+         (is (string=
+              (format nil "Would replace CL-USER:SMOKE-TARGET in ~A~%" (namestring source-path))
+              stdout))
+         (is (string= "" stderr))
+         (is (= 1 (length forms)))
+         (is (null remaining))
+         (is (string= (format nil "(defun smoke-target () 1)~%")
+                      (uiop:read-file-string source-path))))))))
+
+(test replace-symbol-command-diff-previews-unified-diff
+  (call-with-temp-edit-files
+   (format nil "(defun smoke-target () 1)~%")
+   "(defun smoke-target () 2)"
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            (list "replace-symbol" "--diff" "smoke-target" (namestring new-form-path))
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))))
+         (is (= 0 exit-code))
+         (is (search "Would replace CL-USER:SMOKE-TARGET in" stdout))
+         (is (search "--- current" stdout))
+         (is (search "+++ updated" stdout))
+         (is (search "-(defun smoke-target () 1)" stdout))
+         (is (search "+(defun smoke-target () 2)" stdout))
+         (is (string= "" stderr))
+         (is (= 1 (length forms)))
+         (is (null remaining))
+         (is (string= (format nil "(defun smoke-target () 1)~%")
+                      (uiop:read-file-string source-path))))))))
 
 (test replace-symbol-command-recompiles-updated-form
   (call-with-temp-edit-files
@@ -157,14 +233,117 @@
                                  :notes ((:message "undefined function"
                                           :severity :error
                                           :location "sample.lisp:1"))))))
-         (declare (ignore forms))
          (is (= 1 exit-code))
          (is (string= "" stdout))
          (is (search "Replaced CL-USER:SMOKE-TARGET in" stderr))
          (is (search "recompilation failed for CL-USER:SMOKE-TARGET" stderr))
          (is (search "error: undefined function (sample.lisp:1)" stderr))
          (is (null remaining))
+         (is (= 2 (length forms)))
          (is (string= (format nil "(defun smoke-target () (missing-call))~%")
+                      (uiop:read-file-string source-path))))))))
+
+(test replace-symbol-command-rolls-back-when-requested
+  (call-with-temp-edit-files
+   (format nil "(defun smoke-target () 1)~%")
+   "(defun smoke-target () (missing-call))"
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:1" (namestring source-path)))
+           (artifacts-before (length (edit-temp-artifacts source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            (list "replace-symbol"
+                  "--recompile"
+                  "--rollback-on-compile-failure"
+                  "smoke-target"
+                  (namestring new-form-path))
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))
+                  (list :value '(:status :compile-failed
+                                 :successp nil
+                                 :duration 0.2
+                                 :notes ((:message "undefined function"
+                                          :severity :error
+                                          :location "sample.lisp:1"))))))
+         (is (= 1 exit-code))
+         (is (string= "" stdout))
+         (is (search "changes were rolled back" stderr))
+         (is (search "error: undefined function (sample.lisp:1)" stderr))
+         (is (= 2 (length forms)))
+         (is (null remaining))
+         (is (string= (format nil "(defun smoke-target () 1)~%")
+                      (uiop:read-file-string source-path)))
+         (is (= artifacts-before
+                (length (edit-temp-artifacts source-path)))))))))
+
+(test replace-symbol-command-rejects-mismatched-definition-before-writing
+  (call-with-temp-edit-files
+   (format nil "(defun smoke-target () 1)~%")
+   "(defun other-target () 2)"
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            (list "replace-symbol" "smoke-target" (namestring new-form-path))
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))))
+         (is (= 1 exit-code))
+         (is (string= "" stdout))
+         (is (search "must preserve definition identity" stderr))
+         (is (= 1 (length forms)))
+         (is (null remaining))
+         (is (string= (format nil "(defun smoke-target () 1)~%")
+                      (uiop:read-file-string source-path))))))))
+
+(test replace-symbol-json-preview-envelope
+  (call-with-temp-edit-files
+   (format nil "(defun smoke-target () 1)~%")
+   "(defun smoke-target () 2)"
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            (list "--format" "json"
+                  "replace-symbol" "--dry-run" "smoke-target" (namestring new-form-path))
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))))
+         (is (= 0 exit-code))
+         (is (search "\"command\":\"replace-symbol\"" stdout))
+         (is (search "\"status\":\"ok\"" stdout))
+         (is (search "\"preview\":true" stdout))
+         (is (search "\"edit-applied\":false" stdout))
+         (is (search "\"write-succeeded\":false" stdout))
+         (is (search "\"recompile-requested\":false" stdout))
+         (is (string= "" stderr))
+         (is (= 1 (length forms)))
+         (is (null remaining))
+         (is (string= (format nil "(defun smoke-target () 1)~%")
+                      (uiop:read-file-string source-path))))))))
+
+(test replace-symbol-json-read-error-envelope
+  (call-with-temp-edit-files
+   (format nil "(defun smoke-target () 1)~%")
+   "(defun other-target () 2)"
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            (list "--format" "json"
+                  "replace-symbol" "smoke-target" (namestring new-form-path))
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location))))
+         (is (= 1 exit-code))
+         (is (search "\"command\":\"replace-symbol\"" stdout))
+         (is (search "\"status\":\"read-error\"" stdout))
+         (is (search "\"reason\":\"replacement-form-mismatch\"" stdout))
+         (is (string= "" stderr))
+         (is (= 1 (length forms)))
+         (is (null remaining))
+         (is (string= (format nil "(defun smoke-target () 1)~%")
                       (uiop:read-file-string source-path))))))))
 
 (test replace-symbol-command-rejects-multi-form-input
@@ -179,10 +358,10 @@
             (list (list :value `(:status :ok
                                  :symbol "CL-USER:SMOKE-TARGET"
                                  :location ,location))))
-         (declare (ignore forms))
          (is (= 1 exit-code))
          (is (string= "" stdout))
          (is (search "must contain exactly one top-level form" stderr))
+         (is (= 1 (length forms)))
          (is (null remaining))
          (is (string= (format nil "(defun smoke-target () 1)~%")
                       (uiop:read-file-string source-path))))))))
@@ -204,4 +383,57 @@
     (is (= 1 exit-code))
     (is (string= "" stdout))
     (is (search "Unknown option: --bogus" stderr))
-    (is (search "Usage: spectacl replace-symbol [--recompile] <symbol> <new-form-file>" stderr))))
+    (is (search "Usage: spectacl replace-symbol [--dry-run] [--diff] [--recompile] [--rollback-on-compile-failure] [--stdin] <symbol> [<new-form-file>]"
+                stderr))))
+
+(test replace-symbol-command-rollback-without-recompile-is-usage-error
+  (multiple-value-bind (exit-code stdout stderr)
+      (capture-main-run
+       '("replace-symbol" "--rollback-on-compile-failure" "smoke-target" "new-form.lisp"))
+    (is (= 1 exit-code))
+    (is (string= "" stdout))
+    (is (search "--rollback-on-compile-failure requires --recompile" stderr))))
+
+(test replace-symbol-command-preview-and-recompile-is-usage-error
+  (multiple-value-bind (exit-code stdout stderr)
+      (capture-main-run
+       '("replace-symbol" "--dry-run" "--recompile" "smoke-target" "new-form.lisp"))
+    (is (= 1 exit-code))
+    (is (string= "" stdout))
+    (is (search "Preview options cannot be combined with --recompile" stderr))))
+
+(test replace-symbol-command-empty-stdin-is-runtime-error
+  (call-main-with-temp-source
+   (format nil "(defun smoke-target () 1)~%")
+   (lambda (source-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            '("replace-symbol" "--stdin" "smoke-target")
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location)))
+            :stdin "")
+         (declare (ignore forms))
+         (is (= 1 exit-code))
+         (is (string= "" stdout))
+         (is (search "Standard input does not contain a top-level form" stderr))
+         (is (null remaining)))))))
+
+(test replace-symbol-command-stdin-rejects-multiple-forms
+  (call-main-with-temp-source
+   (format nil "(defun smoke-target () 1)~%")
+   (lambda (source-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr forms remaining)
+           (capture-main-run-with-scripted-slynk
+            '("replace-symbol" "--stdin" "smoke-target")
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:SMOKE-TARGET"
+                                 :location ,location)))
+            :stdin (format nil "(defun smoke-target () 1)~%(defun helper () 2)~%"))
+         (declare (ignore forms))
+         (is (= 1 exit-code))
+         (is (string= "" stdout))
+         (is (search "Standard input must contain exactly one top-level form" stderr))
+         (is (null remaining)))))))

@@ -51,6 +51,10 @@
              (typep object class))))
     (call-mop-function (symbol-name &rest arguments)
       (apply #'call-runtime-function "SB-MOP" symbol-name arguments))
+    (mop-functions-available-p (&rest symbol-names)
+      (every (lambda (symbol-name)
+               (if (runtime-function "SB-MOP" symbol-name) t nil))
+             symbol-names))
     (bounded-value (value)
       (let ((*print-length* ,+structured-value-print-length+)
             (*print-level* ,+structured-value-print-level+)
@@ -220,7 +224,44 @@
             :writers (mapcar #'bare-symbol-name
                              (or (call-mop-function "SLOT-DEFINITION-WRITERS"
                                                     slot)
-                                 '()))))))
+                                 '()))))
+    (class-record (class)
+      (let ((name (ignore-errors
+                    (call-mop-function "CLASS-NAME" class))))
+        (list :class (typecase name
+                       (symbol (canonical-symbol-name name))
+                       (t (prin1-to-string name)))
+              :raw-source (normalize-definition-source
+                           (ignore-errors
+                             (call-runtime-function "SB-INTROSPECT"
+                                                    "FIND-DEFINITION-SOURCE"
+                                                    class))))))
+    (runtime-slot-value-record (object slot)
+      (let* ((slot-name (or (call-mop-function "SLOT-DEFINITION-NAME" slot)
+                            (error "Missing slot definition name")))
+             (boundp (ignore-errors (slot-boundp object slot-name)))
+             (record (list :slot (symbol-name slot-name)
+                           :boundp (if boundp t nil))))
+        (when boundp
+          (setf record
+                (append record
+                        (list :value (bounded-value
+                                      (ignore-errors
+                                        (slot-value object slot-name)))))))
+        record))
+    (runtime-slot-value-records (object)
+      (sort (mapcar (lambda (slot)
+                      (runtime-slot-value-record object slot))
+                    (or (call-mop-function "CLASS-SLOTS" (class-of object))
+                        '()))
+            #'string<
+            :key (lambda (record) (getf record :slot))))
+    (subclass-records (class)
+      (sort (mapcar #'class-record
+                    (or (call-mop-function "CLASS-DIRECT-SUBCLASSES" class)
+                        '()))
+            #'string<
+            :key (lambda (record) (getf record :class))))))
 
 (defun structured-parser-helper-definitions ()
   '((string-whitespace-p (character)
@@ -435,6 +476,61 @@
                               (or (call-mop-function "CLASS-DIRECT-SLOTS" class)
                                   '())))))))))
 
+(defun make-class-of-form (form-text)
+  (make-structured-query-form
+   `(handler-case
+        (cond
+          ((not (mop-functions-available-p "CLASS-NAME"))
+           '(:status :mop-not-available))
+          (t
+           (let* ((form (parse-single-form-string ,form-text))
+                  (object (eval form)))
+             (list :status :ok
+                   :record (class-record (class-of object))))))
+      (error (condition)
+        (list :status :read-error
+              :message (princ-to-string condition))))))
+
+(defun make-slots-form (form-text)
+  (make-structured-query-form
+   `(handler-case
+        (cond
+          ((not (mop-functions-available-p
+                 "CLASS-NAME"
+                 "CLASS-SLOTS"
+                 "SLOT-DEFINITION-NAME"))
+           '(:status :mop-not-available))
+          (t
+           (let* ((form (parse-single-form-string ,form-text))
+                  (object (eval form))
+                  (class (class-of object)))
+             (list :status :ok
+                   :class (class-record class)
+                   :records (runtime-slot-value-records object)))))
+      (error (condition)
+        (list :status :read-error
+              :message (princ-to-string condition))))))
+
+(defun make-subclasses-form (symbol-name default-package)
+  (make-structured-query-form
+   `(cond
+      ((not (mop-functions-available-p
+             "CLASS-NAME"
+             "CLASS-DIRECT-SUBCLASSES"))
+       '(:status :mop-not-available))
+      (t
+       (let* ((resolved-symbol (resolve-symbol ,symbol-name ,default-package))
+              (class (and resolved-symbol
+                          (ignore-errors (find-class resolved-symbol nil)))))
+         (cond
+           ((null resolved-symbol)
+            '(:status :symbol-not-found))
+           ((null class)
+            '(:status :no-class))
+           (t
+            (list :status :ok
+                  :records (subclass-records class)))))))))
+
 (defun make-macroexpand-form (form-text all-p)
   (make-structured-query-form
    `(handler-case
@@ -533,6 +629,180 @@
               (list :status :ok
                     :records (sorted-system-records records))))))))
 
+(defun make-ping-form ()
+  (make-structured-query-form
+   `(list :status :ok
+          :record (list :implementation (lisp-implementation-type)
+                        :version (lisp-implementation-version)))))
+
+(defun make-image-info-form ()
+  (make-structured-query-form
+   `(list :status :ok
+          :record (list :implementation (lisp-implementation-type)
+                        :version (lisp-implementation-version)
+                        :machine-instance (machine-instance)
+                        :machine-type (machine-type)
+                        :cwd (namestring *default-pathname-defaults*)))))
+
+(defun make-capabilities-form ()
+  (make-structured-query-form
+   `(labels ((capability-record (capability status scope commands
+                                &optional reason message)
+               (let ((record (list :capability capability
+                                   :status status
+                                   :scope scope
+                                   :commands commands)))
+                 (when reason
+                   (setf record (append record (list :reason reason))))
+                 (when message
+                   (setf record (append record (list :message message))))
+                 record))
+             (function-available-p (package-name symbol-name)
+               (if (runtime-function package-name symbol-name) t nil))
+             (missing-function-names (requirements)
+               (remove nil
+                       (mapcar (lambda (requirement)
+                                 (destructuring-bind (package-name symbol-name)
+                                     requirement
+                                   (unless (function-available-p
+                                            package-name
+                                            symbol-name)
+                                     (format nil "~A:~A"
+                                             package-name
+                                             symbol-name))))
+                               requirements)))
+             (requirement-capability-record
+                 (capability commands requirements unavailable-reason
+                  unavailable-message)
+               (let ((missing (missing-function-names requirements)))
+                 (if missing
+                     (capability-record capability
+                                        :unavailable
+                                        :image
+                                        commands
+                                        unavailable-reason
+                                        (format nil "~A Missing: ~{~A~^, ~}"
+                                                unavailable-message
+                                                missing))
+                     (capability-record capability
+                                        :available
+                                        :image
+                                        commands)))))
+      (list :status :ok
+            :records
+            (list
+             (capability-record "identity"
+                                :available
+                                :image
+                                '("ping" "image-info"))
+             (requirement-capability-record
+              "system-discovery"
+              '("loaded-systems" "system-files")
+              '(("ASDF" "MAP-SYSTEMS")
+                ("ASDF" "SYSTEM-SOURCE-FILE")
+                ("ASDF" "FIND-SYSTEM")
+                ("ASDF" "COMPONENT-CHILDREN")
+                ("ASDF" "COMPONENT-PATHNAME"))
+              :asdf-not-available
+              "ASDF runtime support is not available.")
+             (requirement-capability-record
+              "source-locations"
+              '("find-definition" "symbol-info")
+              '(("SLYNK" "FIND-DEFINITIONS-FOR-EMACS"))
+              :definition-locations-not-available
+              "Definition lookup support is not available.")
+             (requirement-capability-record
+              "class-introspection"
+              '("methods" "class-info" "class-of" "slots" "subclasses")
+              '(("SB-MOP" "CLASS-NAME")
+                ("SB-MOP" "CLASS-SLOTS")
+                ("SB-MOP" "CLASS-DIRECT-SLOTS")
+                ("SB-MOP" "CLASS-DIRECT-SUBCLASSES")
+                ("SB-MOP" "CLASS-DIRECT-SUPERCLASSES")
+                ("SB-MOP" "GENERIC-FUNCTION-METHODS")
+                ("SB-MOP" "METHOD-QUALIFIERS")
+                ("SB-MOP" "METHOD-SPECIALIZERS")
+                ("SB-MOP" "METHOD-LAMBDA-LIST")
+                ("SB-MOP" "SLOT-DEFINITION-NAME"))
+              :mop-not-available
+              "Metaobject protocol support is not available.")
+             (requirement-capability-record
+              "variable-xref"
+              '("find-variable-refs")
+              '(("SLYNK" "XREF"))
+              :xref-not-available
+              "Variable xref support is not available.")
+             (requirement-capability-record
+              "debugger"
+              '("debugger-attach"
+                "backtrace"
+                "frame-locals"
+                "frame-source"
+                "restarts"
+                "condition-info")
+              '(("SLYNK" "DEBUGGER-INFO-FOR-EMACS")
+                ("SLYNK" "BACKTRACE")
+                ("SLYNK" "FRAME-LOCALS-AND-CATCH-TAGS")
+                ("SLYNK" "FRAME-SOURCE-LOCATION"))
+              :debugger-not-available
+              "Debugger support is not available."))))))
+
+(defun make-system-files-form (system-name)
+  (make-structured-query-form
+   `(labels ((pathname-file-text (pathname)
+               (and pathname
+                    (or (pathname-name pathname)
+                        (pathname-type pathname))
+                    (namestring pathname)))
+             (component-file-text (component)
+               (pathname-file-text
+                (ignore-errors
+                  (call-runtime-function "ASDF"
+                                         "COMPONENT-PATHNAME"
+                                         component))))
+             (component-children (component)
+               (or (ignore-errors
+                     (call-runtime-function "ASDF"
+                                            "COMPONENT-CHILDREN"
+                                            component))
+                   '()))
+             (collect-component-files (component seen-components files)
+               (if (gethash component seen-components)
+                   files
+                   (progn
+                     (setf (gethash component seen-components) t)
+                     (let ((file-name (component-file-text component)))
+                       (when file-name
+                         (push file-name files)))
+                     (dolist (child (component-children component))
+                       (setf files
+                             (collect-component-files child
+                                                      seen-components
+                                                      files)))
+                     files))))
+      (let ((find-system (runtime-function "ASDF" "FIND-SYSTEM")))
+        (cond
+          ((null find-system)
+           '(:status :asdf-not-available))
+          (t
+           (let ((system (ignore-errors (funcall find-system ,system-name nil))))
+             (cond
+               ((null system)
+                '(:status :system-not-found))
+               (t
+                (let* ((seen-components (make-hash-table :test #'eq))
+                       (records (mapcar (lambda (file-name)
+                                          (list :file file-name))
+                                        (sort (remove-duplicates
+                                               (collect-component-files
+                                                system
+                                                seen-components
+                                                '())
+                                               :test #'string=)
+                                              #'string<))))
+                  (list :status :ok
+                        :records records)))))))))))
+
 (defun variable-ref-relations (mode)
   (case mode
     (:refs '(:references))
@@ -559,6 +829,213 @@
 
 (defun make-joined-line (&rest parts)
   (format nil "~{~A~^ | ~}" (remove nil parts)))
+
+(defun context-discovery-record (context)
+  (list :host (cli-context-host context)
+        :port (cli-context-port context)
+        :timeout-ms (cli-context-timeout-ms context)
+        :package-context (cli-context-package context)))
+
+(defun merge-context-discovery-record (context record)
+  (append (context-discovery-record context) record))
+
+(defun make-local-capability-records ()
+  (list (list :capability "file-discovery"
+              :status :available
+              :scope :local
+              :commands '("file-definitions"))))
+
+(defun collect-file-definition-records (file-path)
+  (multiple-value-bind (entries resolved-path)
+      (collect-top-level-definition-records-from-file
+       file-path
+       :supported-operators +discovery-top-level-definition-operators+
+       :resolve-path-p t)
+    (values
+     (mapcar (lambda (entry)
+               (list :kind (getf entry :kind)
+                     :name (getf entry :name)
+                     :source (normalize-source-location
+                              (make-source-location
+                               :file resolved-path
+                               :offset (1+ (getf entry :offset))))))
+             entries)
+     resolved-path)))
+
+(defun capability-status-text (status)
+  (keyword-name-string status))
+
+(defun ping-command-result (context response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "ping"
+      :ok
+      :result (merge-context-discovery-record context
+                                              (getf response :record))))
+    (t
+     (signal-runtime-error "Unexpected ping response: ~S" response))))
+
+(defun emit-ping-text (result)
+  (let ((payload (getf result :result)))
+    (emit-lines
+     (list (make-joined-line
+            (format nil "Pong from ~A:~D"
+                    (getf payload :host)
+                    (getf payload :port))
+            (format nil "package: ~A" (getf payload :package-context))
+            (format nil "implementation: ~A ~A"
+                    (getf payload :implementation)
+                    (getf payload :version)))))))
+
+(defun image-info-command-result (context response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "image-info"
+      :ok
+      :result (merge-context-discovery-record context
+                                              (getf response :record))))
+    (t
+     (signal-runtime-error "Unexpected image-info response: ~S" response))))
+
+(defun emit-image-info-text (result)
+  (let ((payload (getf result :result)))
+    (emit-lines
+     (remove nil
+             (list (format nil "Host: ~A" (getf payload :host))
+                   (format nil "Port: ~D" (getf payload :port))
+                   (format nil "Package context: ~A"
+                           (getf payload :package-context))
+                   (format nil "Implementation: ~A ~A"
+                           (getf payload :implementation)
+                           (getf payload :version))
+                   (when (getf payload :machine-instance)
+                     (format nil "Machine instance: ~A"
+                             (getf payload :machine-instance)))
+                   (when (getf payload :machine-type)
+                     (format nil "Machine type: ~A"
+                             (getf payload :machine-type)))
+                   (when (getf payload :cwd)
+                     (format nil "Current directory: ~A"
+                             (getf payload :cwd))))))))
+
+(defun capabilities-command-result (context response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "capabilities"
+      :ok
+      :result (list :transport (context-discovery-record context)
+                    :records (append (make-local-capability-records)
+                                     (getf response :records)))))
+    (t
+     (signal-runtime-error "Unexpected capabilities response: ~S" response))))
+
+(defun emit-capabilities-text (result)
+  (let* ((payload (getf result :result))
+         (transport (getf payload :transport))
+         (records (getf payload :records)))
+    (emit-lines
+     (cons (make-joined-line
+            (format nil "Transport ~A:~D"
+                    (getf transport :host)
+                    (getf transport :port))
+            (format nil "package: ~A" (getf transport :package-context))
+            (when (getf transport :timeout-ms)
+              (format nil "timeout-ms: ~A" (getf transport :timeout-ms))))
+           (mapcar (lambda (record)
+                     (make-joined-line
+                      (format nil "~A" (getf record :capability))
+                      (format nil "[~A]" (keyword-name-string
+                                          (getf record :scope)))
+                      (capability-status-text (getf record :status))
+                      (format nil "commands: ~A"
+                              (string-list-text (getf record :commands)))
+                      (when (getf record :reason)
+                        (format nil "reason: ~A"
+                                (keyword-name-string (getf record :reason))))
+                      (getf record :message)))
+                   records)))))
+
+(defun file-definitions-command-result (file-path)
+  (let ((resolved (probe-file file-path)))
+    (cond
+      ((null resolved)
+       (make-command-result
+        "file-definitions"
+        :not-found
+        :reason :file-not-found
+        :message "Source file not found"
+        :result (list :file file-path)))
+      (t
+       (handler-case
+           (multiple-value-bind (records resolved-path)
+               (collect-file-definition-records file-path)
+             (make-command-result
+              "file-definitions"
+              :ok
+              :result (list :file resolved-path
+                            :records records)))
+         (spectacl-error (condition)
+           (make-command-result
+            "file-definitions"
+            :read-error
+            :message (spectacl-error-message condition)
+            :result (list :file file-path))))))))
+
+(defun emit-file-definitions-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-lines
+      (mapcar (lambda (record)
+                (make-joined-line
+                 (getf record :kind)
+                 (getf record :name)
+                 (format-source-fragment (getf record :source))))
+              (getf (getf result :result) :records))))
+    (:not-found
+     (emit-text (getf result :message)))
+    (:read-error
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun system-files-command-result (system-name response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "system-files"
+      :ok
+      :result (list :system system-name
+                    :records (getf response :records))))
+    (:asdf-not-available
+     (make-command-result
+      "system-files"
+      :unsupported
+      :reason :asdf-not-available
+      :message "ASDF is not available in the connected image"
+      :result (list :system system-name)))
+    (:system-not-found
+     (make-command-result
+      "system-files"
+      :not-found
+      :reason :system-not-found
+      :message "ASDF system not found"
+      :result (list :system system-name)))
+    (t
+     (signal-runtime-error "Unexpected system-files response: ~S" response))))
+
+(defun emit-system-files-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-lines
+      (mapcar (lambda (record) (getf record :file))
+              (getf (getf result :result) :records))))
+    (:unsupported
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
 
 (defun symbol-info-command-result (symbol-name response)
   (case (normalize-response-status response)
@@ -747,6 +1224,146 @@
     (t
      (emit-text (getf result :message)))))
 
+(defun class-of-command-result (form-text response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "class-of"
+      :ok
+      :result (list :form form-text
+                    :class (normalize-structured-record
+                            (getf response :record)))))
+    (:mop-not-available
+     (make-command-result
+      "class-of"
+      :unsupported
+      :reason :mop-not-available
+      :message "Metaobject protocol support is not available in the connected image"
+      :result (list :form form-text)))
+    (:read-error
+     (make-command-result
+      "class-of"
+      :read-error
+      :message (getf response :message)
+      :result (list :form form-text)))
+    (t
+     (signal-runtime-error "Unexpected class-of response: ~S" response))))
+
+(defun emit-class-of-text (result)
+  (case (getf result :status)
+    (:ok
+     (let ((record (getf (getf result :result) :class)))
+       (emit-lines
+        (list (make-joined-line
+               (format nil "Class ~A" (getf record :class))
+               (format-source-fragment (getf record :source)))))))
+    (:unsupported
+     (signal-runtime-error "~A" (getf result :message)))
+    (:read-error
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun slots-command-result (form-text response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "slots"
+      :ok
+      :result (list :form form-text
+                    :class (normalize-structured-record
+                            (getf response :class))
+                    :slots (normalize-structured-records
+                            (getf response :records)))))
+    (:mop-not-available
+     (make-command-result
+      "slots"
+      :unsupported
+      :reason :mop-not-available
+      :message "Metaobject protocol support is not available in the connected image"
+      :result (list :form form-text)))
+    (:read-error
+     (make-command-result
+      "slots"
+      :read-error
+      :message (getf response :message)
+      :result (list :form form-text)))
+    (t
+     (signal-runtime-error "Unexpected slots response: ~S" response))))
+
+(defun emit-slots-text (result)
+  (case (getf result :status)
+    (:ok
+     (let* ((payload (getf result :result))
+            (class-record (getf payload :class))
+            (slot-records (getf payload :slots)))
+       (emit-lines
+        (cons
+         (make-joined-line
+          (format nil "Class ~A" (getf class-record :class))
+          (format-source-fragment (getf class-record :source)))
+         (mapcar (lambda (slot)
+                   (make-joined-line
+                    (format nil "slot ~A" (getf slot :slot))
+                    (format nil "boundp: ~A"
+                            (boolean-text (getf slot :boundp)))
+                    (when (getf slot :boundp)
+                      (format nil "value: ~S" (getf slot :value)))))
+                 slot-records)))))
+    (:unsupported
+     (signal-runtime-error "~A" (getf result :message)))
+    (:read-error
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
+
+(defun subclasses-command-result (symbol-name response)
+  (case (normalize-response-status response)
+    (:ok
+     (make-command-result
+      "subclasses"
+      :ok
+      :result (list :symbol symbol-name
+                    :records (normalize-structured-records
+                              (getf response :records)))))
+    (:symbol-not-found
+     (make-command-result
+      "subclasses"
+      :not-found
+      :reason :symbol-not-found
+      :message "Symbol not found"
+      :result (list :symbol symbol-name)))
+    (:no-class
+     (make-command-result
+      "subclasses"
+      :not-found
+      :reason :no-class
+      :message (format nil "No class named ~A" symbol-name)
+      :result (list :symbol symbol-name)))
+    (:mop-not-available
+     (make-command-result
+      "subclasses"
+      :unsupported
+      :reason :mop-not-available
+      :message "Metaobject protocol support is not available in the connected image"
+      :result (list :symbol symbol-name)))
+    (t
+     (signal-runtime-error "Unexpected subclasses response: ~S" response))))
+
+(defun emit-subclasses-text (result)
+  (case (getf result :status)
+    (:ok
+     (emit-lines
+      (mapcar (lambda (record)
+                (make-joined-line
+                 (format nil "Subclass ~A" (getf record :class))
+                 (format-source-fragment (getf record :source))))
+              (getf (getf result :result) :records))))
+    (:unsupported
+     (signal-runtime-error "~A" (getf result :message)))
+    (t
+     (emit-text (getf result :message)))))
+
 (defun macroexpand-command-result (form-text all-p response)
   (case (normalize-response-status response)
     (:ok
@@ -880,6 +1497,47 @@
     (t
      (emit-text (getf result :message)))))
 
+(defun handle-ping-command (context)
+  (emit-command-result
+   context
+   (ping-command-result context
+                        (execute-query-form context (make-ping-form)))
+   #'emit-ping-text))
+
+(defun handle-image-info-command (context)
+  (emit-command-result
+   context
+   (image-info-command-result context
+                              (execute-query-form context
+                                                  (make-image-info-form)))
+   #'emit-image-info-text))
+
+(defun handle-capabilities-command (context)
+  (emit-command-result
+   context
+   (capabilities-command-result context
+                                (execute-query-form context
+                                                    (make-capabilities-form)))
+   #'emit-capabilities-text))
+
+(defun handle-file-definitions-command (context)
+  (let* ((arguments (require-exact-command-arguments
+                     context
+                     1
+                     "file-definitions <file>"))
+         (result (file-definitions-command-result (first arguments))))
+    (emit-command-result context result #'emit-file-definitions-text)))
+
+(defun handle-system-files-command (context)
+  (let* ((arguments (require-exact-command-arguments context 1
+                                                     "system-files <system>"))
+         (system-name (first arguments))
+         (result (system-files-command-result
+                  system-name
+                  (execute-query-form context
+                                      (make-system-files-form system-name)))))
+    (emit-command-result context result #'emit-system-files-text)))
+
 (defun handle-symbol-info-command (context)
   (let* ((arguments (require-exact-command-arguments context 1
                                                      "symbol-info <symbol>"))
@@ -926,6 +1584,36 @@
                                          (cli-context-package context))))))
     (emit-command-result context result #'emit-class-info-text)))
 
+(defun handle-class-of-command (context)
+  (let* ((arguments (require-exact-command-arguments context 1 "class-of <form>"))
+         (form-text (first arguments))
+         (result (class-of-command-result
+                  form-text
+                  (execute-query-form context
+                                      (make-class-of-form form-text)))))
+    (emit-command-result context result #'emit-class-of-text)))
+
+(defun handle-slots-command (context)
+  (let* ((arguments (require-exact-command-arguments context 1 "slots <form>"))
+         (form-text (first arguments))
+         (result (slots-command-result
+                  form-text
+                  (execute-query-form context
+                                      (make-slots-form form-text)))))
+    (emit-command-result context result #'emit-slots-text)))
+
+(defun handle-subclasses-command (context)
+  (let* ((arguments (require-exact-command-arguments context 1
+                                                     "subclasses <class>"))
+         (symbol-name (first arguments))
+         (result (subclasses-command-result
+                  symbol-name
+                  (execute-query-form context
+                                      (make-subclasses-form
+                                       symbol-name
+                                       (cli-context-package context))))))
+    (emit-command-result context result #'emit-subclasses-text)))
+
 (defun handle-macroexpand-command (context)
   (multiple-value-bind (all-p form-text)
       (parse-macroexpand-arguments context)
@@ -965,6 +1653,26 @@
     (execute-query-form context (make-loaded-systems-form)))
    #'emit-loaded-systems-text))
 
+(register-command "ping"
+                  #'handle-ping-command
+                  :description "cheaply verify the target image"
+                  :machine-readable-p t)
+(register-command "image-info"
+                  #'handle-image-info-command
+                  :description "show target image identity details"
+                  :machine-readable-p t)
+(register-command "capabilities"
+                  #'handle-capabilities-command
+                  :description "report supported discovery and runtime features"
+                  :machine-readable-p t)
+(register-command "file-definitions"
+                  #'handle-file-definitions-command
+                  :description "structured top-level definitions for a file"
+                  :machine-readable-p t)
+(register-command "system-files"
+                  #'handle-system-files-command
+                  :description "list files that belong to an ASDF system"
+                  :machine-readable-p t)
 (register-command "symbol-info"
                   #'handle-symbol-info-command
                   :description "structured symbol/variable/function info"
@@ -980,6 +1688,18 @@
 (register-command "class-info"
                   #'handle-class-info-command
                   :description "structured class and slot metadata"
+                  :machine-readable-p t)
+(register-command "class-of"
+                  #'handle-class-of-command
+                  :description "show the runtime class of a form"
+                  :machine-readable-p t)
+(register-command "slots"
+                  #'handle-slots-command
+                  :description "show effective runtime slot values for a form"
+                  :machine-readable-p t)
+(register-command "subclasses"
+                  #'handle-subclasses-command
+                  :description "list direct subclasses of a class"
                   :machine-readable-p t)
 (register-command "macroexpand"
                   #'handle-macroexpand-command

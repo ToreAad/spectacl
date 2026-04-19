@@ -2,7 +2,8 @@
 
 (in-suite recompile-suite)
 
-(defun capture-main-run-with-scripted-slynk (arguments responses)
+(defun capture-main-run-with-scripted-slynk (arguments responses
+                                            &key (stdin nil stdin-p))
   (let ((remaining (copy-list responses))
         (captured-forms '())
         (original (symbol-function 'spectacl::eval-with-slynk)))
@@ -20,7 +21,9 @@
                              (prin1-to-string (getf response :value))
                              '()))))
            (multiple-value-bind (exit-code stdout stderr)
-               (capture-main-run arguments)
+               (if stdin-p
+                   (capture-main-run arguments :stdin stdin)
+                   (capture-main-run arguments))
              (values exit-code stdout stderr (nreverse captured-forms) remaining)))
       (setf (symbol-function 'spectacl::eval-with-slynk) original))))
 

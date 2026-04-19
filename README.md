@@ -8,30 +8,45 @@ Slynk image from the shell.
 The current first-pass command surface is:
 
 - `quickstart`
+- `ping`
+- `image-info`
+- `capabilities`
 - `signature <symbol>`
 - `doc <symbol>`
 - `describe <symbol>`
 - `apropos <term>`
 - `find-definition <symbol>`
 - `find-refs <symbol>`
-- `eval <form>`
+- `eval [--stdin] <form>`
 - `list-symbols <file>`
 - `symbol-info <symbol>`
 - `list-package-symbols [--all] <package>`
 - `methods <symbol>`
 - `class-info <symbol>`
+- `class-of <form>`
+- `slots <form>`
+- `subclasses <class>`
 - `macroexpand [--all] <form>`
 - `find-variable-refs <symbol> [--mode refs|sets|binds|all]`
 - `list-packages`
 - `loaded-systems`
-- `replace-symbol [--recompile] <symbol> <new-form-file>`
-- `insert-before [--recompile] <symbol> <new-form-file>`
-- `insert-after [--recompile] <symbol> <new-form-file>`
+- `file-definitions <file>`
+- `system-files <system>`
+- `replace-symbol [--dry-run|--diff|--recompile [--rollback-on-compile-failure]] [--stdin] <symbol> [<new-form-file>]`
+- `insert-before [--dry-run|--diff|--recompile [--rollback-on-compile-failure]] [--stdin] <symbol> [<new-form-file>]`
+- `insert-after [--dry-run|--diff|--recompile [--rollback-on-compile-failure]] [--stdin] <symbol> [<new-form-file>]`
 - `recompile <symbol>`
 - `recompile-file <file>`
 
 All symbol-accepting commands support `package:symbol`, `package::symbol`, or
 bare names resolved through `--package` (default `CL-USER`).
+
+Edit commands also support preview-only safety flags:
+
+- `--dry-run` reports what would change without writing
+- `--diff` is a preview-only unified diff
+- `--rollback-on-compile-failure` is opt-in and only valid with `--recompile`
+- `--stdin` reads exactly one top-level form from standard input for `eval` and edit commands
 
 ## Output Formats
 
@@ -68,14 +83,32 @@ The normalized status set is:
 
 Machine-readable coverage in this pass includes:
 
+- `ping`, `image-info`, `capabilities`
 - `find-definition`, `find-refs`
 - `symbol-info`, `list-package-symbols`, `methods`, `class-info`
+- `class-of`, `slots`, `subclasses`
 - `macroexpand`, `find-variable-refs`, `list-packages`, `loaded-systems`
+- `file-definitions`, `system-files`
 - `recompile`, `recompile-file`
 - `replace-symbol`, `insert-before`, `insert-after`
 
 Commands outside that set keep their existing text behavior and return an
 explicit `unsupported` envelope under `--format lisp|json`.
+
+## Capability Detection
+
+`capabilities` reports both local and image-scoped discovery support.
+
+- `file-discovery` covers `file-definitions`
+- `identity` covers `ping` and `image-info`
+- `system-discovery` covers `loaded-systems` and `system-files`
+- `source-locations` covers `find-definition` and `symbol-info`
+- `class-introspection` covers `methods`, `class-info`, `class-of`, `slots`, and `subclasses`
+- `variable-xref` covers `find-variable-refs`
+- `debugger` covers `debugger-attach`, `backtrace`, `frame-locals`, `frame-source`, `restarts`, and `condition-info`
+
+Unavailable image capabilities are reported explicitly with reasons such as
+missing ASDF, missing MOP support, or missing Slynk debugger/xref support.
 
 ## Layout
 
@@ -160,6 +193,18 @@ For direct CLI execution without Task, use the same marker:
 qlot exec sbcl --load run.lisp --end-toplevel-options signature spectacl:main
 ```
 
+Useful first checks against a live image:
+
+```powershell
+qlot exec sbcl --load run.lisp --end-toplevel-options ping
+qlot exec sbcl --load run.lisp --end-toplevel-options image-info
+qlot exec sbcl --load run.lisp --end-toplevel-options capabilities
+qlot exec sbcl --load run.lisp --end-toplevel-options system-files spectacl
+qlot exec sbcl --load run.lisp --end-toplevel-options file-definitions src/main.lisp
+qlot exec sbcl --load run.lisp --end-toplevel-options class-of "(make-instance 'my-app:job)"
+qlot exec sbcl --load run.lisp --end-toplevel-options slots "(make-instance 'my-app:job)"
+```
+
 ## Build And Verification
 
 Build the standalone executable with:
@@ -180,8 +225,11 @@ Run the live smoke test against a temporary local Slynk server with:
 task smoketest
 ```
 
-The smoke test covers `eval`, `signature`, `find-definition`,
-`recompile-file`, and `recompile`. If port `4005` is already occupied,
+The smoke test covers `ping`, `image-info`, `capabilities`, `system-files`,
+`eval`, `class-of`, `slots`, `subclasses`, `signature`, `find-definition`,
+`recompile-file`, `recompile`, and `replace-symbol` including
+stdin-based replacement and rollback-on-compile-failure. If port `4005` is
+already occupied,
 `tools/smoketest.ps1` will stop rather than reusing the existing listener.
 
 ## Standalone Executable

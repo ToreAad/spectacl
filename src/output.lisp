@@ -14,7 +14,18 @@
     (:transport-failed . 1)))
 
 (defparameter +json-boolean-keys+
-  '("ok" "boundp" "fboundp" "loaded" "successp" "edit-applied"))
+  '("ok"
+    "boundp"
+    "fboundp"
+    "loaded"
+    "successp"
+    "edit-applied"
+    "preview"
+    "write-succeeded"
+    "recompile-requested"
+    "rollback-requested"
+    "rolled-back"
+    "recompiled"))
 
 (defparameter +json-array-keys+
   '("kinds"
@@ -27,6 +38,7 @@
     "restarts"
     "qualifiers"
     "specializers"
+    "commands"
     "initargs"
     "readers"
     "writers"

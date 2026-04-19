@@ -1,10 +1,5 @@
 (in-package #:spectacl)
 
-(defparameter +list-symbols-supported-forms+
-  '(defun defmacro defclass defvar defparameter defgeneric))
-
-(defparameter +list-symbols-eof+ (gensym "LIST-SYMBOLS-EOF"))
-
 (defun parse-printed-object (printed &optional context)
   (handler-case
       (multiple-value-bind (object position)
@@ -1136,65 +1131,65 @@
                           (make-debugger-condition-info-form session-id)))
      #'emit-debugger-condition-info-text)))
 
+(defun parse-eval-command-arguments (context)
+  (let ((arguments (copy-list (cli-context-command-arguments context)))
+        (stdin-p nil)
+        (form-text nil)
+        (synopsis "eval [--stdin] <form>"))
+    (loop while arguments
+          for argument = (pop arguments)
+          do (cond
+               ((string= argument "--stdin")
+                (when stdin-p
+                  (signal-cli-error "Duplicate option: --stdin~%Usage: spectacl ~A"
+                                    synopsis))
+                (setf stdin-p t))
+               ((and (> (length argument) 2)
+                     (char= (char argument 0) #\-)
+                     (char= (char argument 1) #\-))
+                (signal-cli-error "Unknown option: ~A~%Usage: spectacl ~A"
+                                  argument
+                                  synopsis))
+               (form-text
+                (signal-cli-error "Usage: spectacl ~A" synopsis))
+               (t
+                (setf form-text argument))))
+    (cond
+      ((and stdin-p form-text)
+       (signal-cli-error "Use either --stdin or an inline form~%Usage: spectacl ~A"
+                         synopsis))
+      ((and (not stdin-p) (null form-text))
+       (signal-cli-error "Usage: spectacl ~A" synopsis))
+      (t
+       (values stdin-p form-text)))))
+
 (defun handle-eval-command (context)
-  (let* ((arguments (require-exact-command-arguments context 1 "eval <form>"))
-         (form (first arguments)))
-    (multiple-value-bind (output value)
-        (eval-with-slynk (cli-context-host context)
-                         (cli-context-port context)
-                         form
-                         :package-name (cli-context-package context)
-                         :timeout-ms (cli-context-timeout-ms context))
-      (emit-text (concatenate 'string output value)))))
-
-(defun top-level-definition-entry (form offset)
-  (when (and (consp form) (symbolp (first form)))
-    (let ((operator (first form))
-          (name (second form)))
-      (when (and (member operator +list-symbols-supported-forms+)
-                 (symbolp name))
-        (list (string-downcase (symbol-name operator))
-              (string-downcase (symbol-name name))
-              offset)))))
-
-(defun push-top-level-definition-entry (form offset entries)
-  (let ((entry (top-level-definition-entry form offset)))
-    (if entry
-        (cons entry entries)
-        entries)))
-
-(defun read-top-level-definition-form (content offset)
-  (multiple-value-bind (form next-offset)
-      (read-from-string content nil +list-symbols-eof+ :start offset)
-    (values form next-offset (eq form +list-symbols-eof+))))
-
-(defun collect-top-level-symbol-entries (content)
-  (let ((offset 0)
-        (entries '()))
-    (loop
-      (setf offset (skip-insignificant-content content offset))
-      (when (>= offset (length content))
-        (return (nreverse entries)))
-      (multiple-value-bind (form next-offset eof-p)
-          (read-top-level-definition-form content offset)
-        (when eof-p
-          (return (nreverse entries)))
-        (setf entries (push-top-level-definition-entry form offset entries))
-        (setf offset next-offset)))))
-
-(defun collect-top-level-symbols (file-path)
-  (handler-case
-      (collect-top-level-symbol-entries (uiop:read-file-string file-path))
-    (error (condition)
-      (signal-runtime-error "Unable to read source file ~A: ~A" file-path condition))))
+  (multiple-value-bind (stdin-p inline-form)
+      (parse-eval-command-arguments context)
+    (let ((form (if stdin-p
+                    (nth-value 0
+                               (read-single-top-level-form-stdin-data
+                                :package-name (cli-context-package context)))
+                    inline-form)))
+      (multiple-value-bind (output value)
+          (eval-with-slynk (cli-context-host context)
+                           (cli-context-port context)
+                           form
+                           :package-name (cli-context-package context)
+                           :timeout-ms (cli-context-timeout-ms context))
+        (emit-text (concatenate 'string output value))))))
 
 (defun handle-list-symbols-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "list-symbols <file>"))
-         (entries (collect-top-level-symbols (first arguments))))
+         (entries (collect-top-level-definition-records-from-file
+                   (first arguments)
+                   :supported-operators +basic-top-level-definition-operators+)))
     (emit-lines
      (mapcar (lambda (entry)
-               (destructuring-bind (kind name offset) entry
-                 (format nil "~A ~A ~D" kind name offset)))
+               (format nil "~A ~A ~D"
+                       (getf entry :kind)
+                       (getf entry :name)
+                       (getf entry :offset)))
              entries))))
 
 (register-command "signature" #'handle-signature-command :description "argument list")

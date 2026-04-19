@@ -4,6 +4,10 @@
   '(#\Space #\Tab #\Newline #\Return #\Page))
 
 (defparameter +single-form-eof+ (gensym "SOURCE-FORM-EOF"))
+(defparameter +basic-top-level-definition-operators+
+  '(defun defmacro defclass defvar defparameter defgeneric))
+(defparameter +discovery-top-level-definition-operators+
+  '(defun defmacro defclass defvar defparameter defgeneric defmethod))
 
 (defun source-location-plist-p (thing)
   (and (listp thing)
@@ -342,23 +346,126 @@
                             input-path))
     (subseq content start next-offset)))
 
-(defun read-single-top-level-form-file (input-path)
-  (let* ((resolved-path (resolve-existing-source-file input-path))
-         (content (uiop:read-file-string resolved-path))
-         (start (skip-insignificant-content content 0)))
+(defun call-with-source-read-package (package-name thunk)
+  (let ((package (and package-name
+                      (find-package package-name))))
+    (let ((*package* (or package *package*)))
+      (funcall thunk))))
+
+(defun read-standard-input-string (&optional (stream *standard-input*))
+  (with-output-to-string (output)
+    (loop for character = (read-char stream nil nil)
+          while character
+          do (write-char character output))))
+
+(defun read-single-top-level-form-string-data
+    (content input-path &key package-name stdin-p)
+  (let ((start (skip-insignificant-content content 0)))
     (when (>= start (length content))
-      (signal-runtime-error "New form file ~A does not contain a top-level form"
-                            input-path))
+      (if stdin-p
+          (signal-runtime-error "Standard input does not contain a top-level form")
+          (signal-runtime-error "New form file ~A does not contain a top-level form"
+                                input-path)))
     (handler-case
-        (multiple-value-bind (form next-offset)
-            (read-from-string content nil +single-form-eof+ :start start)
-          (ensure-single-top-level-form form input-path)
-          (ensure-single-top-level-form-tail content start next-offset input-path))
+        (call-with-source-read-package
+         package-name
+         (lambda ()
+           (multiple-value-bind (form next-offset)
+               (read-from-string content nil +single-form-eof+ :start start)
+             (ensure-single-top-level-form form input-path)
+             (values (if stdin-p
+                         (let ((tail (skip-insignificant-content content next-offset)))
+                           (unless (>= tail (length content))
+                             (signal-runtime-error
+                              "Standard input must contain exactly one top-level form"))
+                           (subseq content start next-offset))
+                         (ensure-single-top-level-form-tail
+                          content
+                          start
+                          next-offset
+                          input-path))
+                     form))))
       (spectacl-error (condition)
         (error condition))
       (error (condition)
-        (signal-runtime-error "Unable to read new form file ~A: ~A"
-                              input-path
+        (if stdin-p
+            (signal-runtime-error "Unable to read standard input: ~A"
+                                  condition)
+            (signal-runtime-error "Unable to read new form file ~A: ~A"
+                                  input-path
+                                  condition))))))
+
+(defun read-single-top-level-form-file-data (input-path &key package-name)
+  (let* ((resolved-path (resolve-existing-source-file input-path))
+         (content (uiop:read-file-string resolved-path)))
+    (multiple-value-bind (form-text form)
+        (read-single-top-level-form-string-data content input-path
+                                                :package-name package-name)
+      (values form-text form resolved-path))))
+
+(defun read-single-top-level-form-file (input-path &key package-name)
+  (nth-value 0
+             (read-single-top-level-form-file-data input-path
+                                                  :package-name package-name)))
+
+(defun read-single-top-level-form-stdin-data (&key package-name
+                                                   (stream *standard-input*))
+  (let ((content (read-standard-input-string stream)))
+    (multiple-value-bind (form-text form)
+        (read-single-top-level-form-string-data content
+                                                "<stdin>"
+                                                :package-name package-name
+                                                :stdin-p t)
+      (values (string-right-trim '(#\Space #\Tab #\Newline #\Return #\Page)
+                                 form-text)
+              form
+              "<stdin>"))))
+
+(defun top-level-definition-record (form offset supported-operators)
+  (when (and (consp form)
+             (symbolp (first form)))
+    (let ((operator (first form))
+          (name (second form)))
+      (when (and (member operator supported-operators)
+                 (symbolp name))
+        (list :kind (string-downcase (symbol-name operator))
+              :name (string-downcase (symbol-name name))
+              :offset offset)))))
+
+(defun collect-top-level-definition-records
+    (content &key (supported-operators +basic-top-level-definition-operators+))
+  (let ((offset 0)
+        (records '()))
+    (loop
+      (setf offset (skip-insignificant-content content offset))
+      (when (>= offset (length content))
+        (return (nreverse records)))
+      (multiple-value-bind (form next-offset)
+          (read-from-string content nil +single-form-eof+ :start offset)
+        (when (eq form +single-form-eof+)
+          (return (nreverse records)))
+        (let ((record (top-level-definition-record form
+                                                   offset
+                                                   supported-operators)))
+          (when record
+            (push record records)))
+        (setf offset next-offset)))))
+
+(defun collect-top-level-definition-records-from-file
+    (file-path &key
+                 (supported-operators +basic-top-level-definition-operators+)
+                 (resolve-path-p nil))
+  (let ((effective-path (if resolve-path-p
+                            (resolve-existing-source-file file-path)
+                            file-path)))
+    (handler-case
+        (values (collect-top-level-definition-records
+                 (uiop:read-file-string effective-path)
+                 :supported-operators supported-operators)
+                effective-path)
+      (error (condition)
+        (signal-runtime-error "Unable to read source file ~A: ~A"
+                              file-path
                               condition)))))
 
 (defun top-level-form-start-by-index (content target-index)
