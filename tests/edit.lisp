@@ -297,6 +297,60 @@
          (is (string= (format nil "(defun smoke-target () 1)~%")
                       (uiop:read-file-string source-path))))))))
 
+(test replace-symbol-command-allows-same-defmethod-signature
+  (let ((source-content
+          (format nil "(defgeneric risk-score (item))~%(defmethod risk-score :around ((item risk-item)) (+ 1 (call-next-method)))~%"))
+        (new-form-content
+          "(defmethod risk-score :around ((item risk-item)) (+ 2 (call-next-method)))"))
+    (call-with-temp-edit-files
+     source-content
+     new-form-content
+     (lambda (source-path new-form-path)
+       (let ((location (format nil "~A:~D"
+                               (namestring source-path)
+                               (1+ (search "(defmethod risk-score"
+                                           source-content)))))
+         (multiple-value-bind (exit-code stdout stderr forms remaining)
+             (capture-main-run-with-scripted-slynk
+              (list "replace-symbol" "risk-score" (namestring new-form-path))
+              (list (list :value `(:status :ok
+                                   :symbol "CL-USER:RISK-SCORE"
+                                   :location ,location))))
+           (is (= 0 exit-code))
+           (is (search "Replaced CL-USER:RISK-SCORE" stdout))
+           (is (string= "" stderr))
+           (is (= 1 (length forms)))
+           (is (null remaining))
+           (is (search "(+ 2 (call-next-method))"
+                       (uiop:read-file-string source-path)))))))))
+
+(test replace-symbol-command-rejects-changed-defmethod-specializer
+  (let ((source-content
+          (format nil "(defgeneric risk-score (item))~%(defmethod risk-score :around ((item risk-item)) (+ 1 (call-next-method)))~%"))
+        (new-form-content
+          "(defmethod risk-score :around ((item other-risk-item)) (+ 2 (call-next-method)))"))
+    (call-with-temp-edit-files
+     source-content
+     new-form-content
+     (lambda (source-path new-form-path)
+       (let ((location (format nil "~A:~D"
+                               (namestring source-path)
+                               (1+ (search "(defmethod risk-score"
+                                           source-content)))))
+         (multiple-value-bind (exit-code stdout stderr forms remaining)
+             (capture-main-run-with-scripted-slynk
+              (list "replace-symbol" "risk-score" (namestring new-form-path))
+              (list (list :value `(:status :ok
+                                   :symbol "CL-USER:RISK-SCORE"
+                                   :location ,location))))
+           (is (= 1 exit-code))
+           (is (string= "" stdout))
+           (is (search "must preserve definition identity" stderr))
+           (is (= 1 (length forms)))
+           (is (null remaining))
+           (is (string= source-content
+                        (uiop:read-file-string source-path)))))))))
+
 (test replace-symbol-json-preview-envelope
   (call-with-temp-edit-files
    (format nil "(defun smoke-target () 1)~%")

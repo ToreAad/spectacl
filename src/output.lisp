@@ -152,6 +152,8 @@
         (write-string "[]" stream))
        (t
         (write-string "null" stream))))
+    ((and key-name (json-array-key-p key-name) (listp value))
+     (write-json-list value stream))
     ((keywordp value)
      (write-json-string (keyword-name-string value) stream))
     ((plist-like-p value)

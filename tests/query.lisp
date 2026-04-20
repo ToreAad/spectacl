@@ -130,6 +130,20 @@
     (is (string= (format nil "Symbol not found~%") stdout))
     (is (string= "" stderr))))
 
+(test parse-printed-object-disables-read-eval
+  (call-with-read-eval-sentinel
+   (lambda (sentinel)
+     (let ((condition
+             (capture-transport-error
+              (lambda ()
+                (spectacl::parse-printed-object
+                 (format nil "(:status ~A)"
+                         (read-eval-sentinel-form-string)))))))
+       (is (typep condition 'spectacl::transport-error))
+       (is (eq :protocol-parse-failed
+               (spectacl::transport-error-reason condition)))
+       (is (eq :unchanged (symbol-value sentinel)))))))
+
 (test find-definition-no-source-location
   (multiple-value-bind (exit-code stdout stderr)
       (call-main-with-stub
@@ -431,6 +445,18 @@
     (is (string= "" stdout))
     (is (search "Standard input does not contain a top-level form" stderr))))
 
+(test eval-command-stdin-disables-read-eval
+  (call-with-read-eval-sentinel
+   (lambda (sentinel)
+     (multiple-value-bind (exit-code stdout stderr)
+         (capture-main-run
+          '("eval" "--stdin")
+          :stdin (read-eval-sentinel-form-string))
+       (is (= 1 exit-code))
+       (is (string= "" stdout))
+       (is (search "Unable to read standard input" stderr))
+       (is (eq :unchanged (symbol-value sentinel)))))))
+
 (test list-symbols-discovers-supported-top-level-forms
   (let ((content
           "; comment before the first form
@@ -438,6 +464,7 @@
 #| block comment |#
 (defclass beta () ())
 (defparameter *gamma* 1)
+(defconstant +delta+ 4)
 (defmethod ignored () nil)
 "))
     (call-main-with-temp-source
@@ -447,12 +474,28 @@
            (capture-main-run (list "list-symbols" (namestring path)))
          (is (= 0 exit-code))
          (is (string=
-              (format nil "defun alpha ~D~%defclass beta ~D~%defparameter *gamma* ~D~%"
+              (format nil "defun alpha ~D~%defclass beta ~D~%defparameter *gamma* ~D~%defconstant +delta+ ~D~%defmethod ignored ~D~%"
                       (search "(defun alpha" content)
                       (search "(defclass beta" content)
-                      (search "(defparameter *gamma*" content))
+                      (search "(defparameter *gamma*" content)
+                      (search "(defconstant +delta+" content)
+                      (search "(defmethod ignored" content))
               stdout))
          (is (string= "" stderr)))))))
+
+(test list-symbols-disables-read-eval
+  (call-with-read-eval-sentinel
+   (lambda (sentinel)
+     (call-main-with-temp-source
+      (format nil "(defun alpha () ~A)~%"
+              (read-eval-sentinel-form-string))
+      (lambda (path)
+        (multiple-value-bind (exit-code stdout stderr)
+            (capture-main-run (list "list-symbols" (namestring path)))
+          (is (= 1 exit-code))
+          (is (string= "" stdout))
+          (is (search "Unable to read source file" stderr))
+          (is (eq :unchanged (symbol-value sentinel)))))))))
 
 (test list-symbols-missing-file-is-runtime-error
   (let ((path (merge-pathnames (format nil "spectacl-missing-~A.lisp" (gensym))

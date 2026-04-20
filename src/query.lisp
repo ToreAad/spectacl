@@ -3,7 +3,7 @@
 (defun parse-printed-object (printed &optional context)
   (handler-case
       (multiple-value-bind (object position)
-          (read-from-string printed)
+          (safe-read-from-string printed)
         (unless (loop for index from position below (length printed)
                       always (whitespace-character-p (char printed index)))
           (signal-detailed-transport-error

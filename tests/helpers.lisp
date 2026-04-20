@@ -20,6 +20,23 @@
     (spectacl::spectacl-error (condition)
       condition)))
 
+(defun read-eval-sentinel-form-string ()
+  "#.(setf cl-user::*spectacl-read-eval-sentinel* :changed)")
+
+(defun call-with-read-eval-sentinel (thunk)
+  (let* ((package (find-package "CL-USER"))
+         (symbol (intern "*SPECTACL-READ-EVAL-SENTINEL*" package))
+         (had-binding-p (boundp symbol))
+         (original-value (when had-binding-p
+                           (symbol-value symbol))))
+    (unwind-protect
+         (progn
+           (set symbol :unchanged)
+           (funcall thunk symbol))
+      (if had-binding-p
+          (set symbol original-value)
+          (makunbound symbol)))))
+
 (defun run-tests ()
   (let ((results (fiveam:run 'spectacl-suite)))
     (fiveam:explain! results)

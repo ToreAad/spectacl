@@ -221,21 +221,66 @@
     (when (and separator (plusp separator))
       (subseq target-symbol 0 separator))))
 
+(defun lambda-list-keyword-p (form)
+  (and (symbolp form)
+       (plusp (length (symbol-name form)))
+       (char= (char (symbol-name form) 0) #\&)))
+
+(defun method-required-parameter-specializer (parameter)
+  (cond
+    ((symbolp parameter)
+     t)
+    ((and (consp parameter)
+          (symbolp (first parameter)))
+     (or (second parameter) t))
+    (t
+     parameter)))
+
+(defun method-required-specializers (lambda-list)
+  (loop for parameter in lambda-list
+        until (lambda-list-keyword-p parameter)
+        collect (method-required-parameter-specializer parameter)))
+
+(defun defmethod-lambda-list-position (tail)
+  (position-if #'listp tail))
+
+(defun defmethod-identity (form)
+  (let* ((tail (cddr form))
+         (lambda-list-position (defmethod-lambda-list-position tail))
+         (qualifiers (subseq tail 0 lambda-list-position))
+         (lambda-list (and lambda-list-position
+                           (nth lambda-list-position tail))))
+    (values (second form)
+            qualifiers
+            (and lambda-list
+                 (method-required-specializers lambda-list)))))
+
+(defparameter +definition-identity-operators+
+  '("defun"
+    "defmacro"
+    "defgeneric"
+    "defclass"
+    "defvar"
+    "defparameter"
+    "defconstant"))
+
+(defun definition-identity-operator-p (operator-name)
+  (member operator-name +definition-identity-operators+ :test #'string=))
+
+(defun known-defmethod-identity (operator-name form)
+  (multiple-value-bind (generic-function qualifiers specializers)
+      (defmethod-identity form)
+    (values operator-name
+            (list generic-function qualifiers specializers))))
+
 (defun known-definition-identity (form)
   (when (and (consp form)
              (symbolp (first form)))
     (let ((operator-name (string-downcase (symbol-name (first form)))))
       (cond
-        ((member operator-name
-                 '("defun"
-                   "defmacro"
-                   "defgeneric"
-                   "defmethod"
-                   "defclass"
-                   "defvar"
-                   "defparameter"
-                   "defconstant")
-                 :test #'string=)
+        ((string= operator-name "defmethod")
+         (known-defmethod-identity operator-name form))
+        ((definition-identity-operator-p operator-name)
          (values operator-name (second form)))
         (t
          (values nil nil))))))

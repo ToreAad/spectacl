@@ -33,6 +33,18 @@
       (is (string= "MY-PACKAGE" captured-package))
       (is (search "\"MY-PACKAGE\"" captured-form)))))
 
+(test json-array-keys-preserve-array-shape
+  (let ((json (spectacl::encode-json-string
+               '(:result
+                 (:kinds (:function :variable)
+                  :commands ("ping" "image-info")
+                  :records ((:symbol "A"
+                             :kinds (:function :variable))))))))
+    (is (search "\"kinds\":[\"function\",\"variable\"]" json))
+    (is (search "\"commands\":[\"ping\",\"image-info\"]" json))
+    (is (search "\"records\":[{\"symbol\":\"A\",\"kinds\":[\"function\",\"variable\"]}]"
+                json))))
+
 (test list-package-symbols-default-renders-records
   (let (captured-form)
     (multiple-value-bind (exit-code stdout stderr)
@@ -487,6 +499,7 @@
 (defun alpha () 1)
 (defmethod beta ((thing t)) thing)
 (defclass gamma () ())
+(defconstant +delta+ 4)
 "))
     (call-main-with-temp-source
      content
@@ -497,6 +510,7 @@
          (is (search "defun | alpha | source:" stdout))
          (is (search "defmethod | beta | source:" stdout))
          (is (search "defclass | gamma | source:" stdout))
+         (is (search "defconstant | +delta+ | source:" stdout))
          (is (search (namestring path) stdout))
          (is (string= "" stderr)))))))
 

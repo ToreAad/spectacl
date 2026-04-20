@@ -4,10 +4,12 @@
   '(#\Space #\Tab #\Newline #\Return #\Page))
 
 (defparameter +single-form-eof+ (gensym "SOURCE-FORM-EOF"))
+(defparameter +common-top-level-definition-operators+
+  '(defun defmacro defclass defvar defparameter defconstant defgeneric defmethod))
 (defparameter +basic-top-level-definition-operators+
-  '(defun defmacro defclass defvar defparameter defgeneric))
+  +common-top-level-definition-operators+)
 (defparameter +discovery-top-level-definition-operators+
-  '(defun defmacro defclass defvar defparameter defgeneric defmethod))
+  +common-top-level-definition-operators+)
 
 (defun source-location-plist-p (thing)
   (and (listp thing)
@@ -369,6 +371,12 @@
           while character
           do (write-char character output))))
 
+(defun read-source-form-from-string (content start)
+  (safe-read-from-string content
+                         :eof-error-p nil
+                         :eof-value +single-form-eof+
+                         :start start))
+
 (defun read-single-top-level-form-string-data
     (content input-path &key package-name stdin-p)
   (let ((start (skip-insignificant-content content 0)))
@@ -382,7 +390,7 @@
          package-name
          (lambda ()
            (multiple-value-bind (form next-offset)
-               (read-from-string content nil +single-form-eof+ :start start)
+               (read-source-form-from-string content start)
              (ensure-single-top-level-form form input-path)
              (values (single-top-level-form-text content
                                                  start
@@ -446,7 +454,7 @@
       (when (>= offset (length content))
         (return (nreverse records)))
       (multiple-value-bind (form next-offset)
-          (read-from-string content nil +single-form-eof+ :start offset)
+          (read-source-form-from-string content offset)
         (when (eq form +single-form-eof+)
           (return (nreverse records)))
         (let ((record (top-level-definition-record form
@@ -486,7 +494,7 @@
       (when (= index target-index)
         (return offset))
       (multiple-value-bind (form next-offset)
-          (read-from-string content nil +single-form-eof+ :start offset)
+          (read-source-form-from-string content offset)
         (when (eq form +single-form-eof+)
           (return nil))
         (setf offset next-offset)

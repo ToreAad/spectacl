@@ -189,7 +189,7 @@
 (defun parse-return-frame (payload &key host port timeout-ms raw-frames)
   (handler-case
       (multiple-value-bind (message position)
-          (read-from-string payload)
+          (safe-read-from-string payload)
         (unless (loop for index from position below (length payload)
                       always (transport-whitespace-character-p
                               (char payload index)))

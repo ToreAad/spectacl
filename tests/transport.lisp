@@ -73,6 +73,24 @@
     (is (search "Malformed Slynk return frame"
                 (spectacl::spectacl-error-message condition)))))
 
+(test parse-return-frame-disables-read-eval
+  (call-with-read-eval-sentinel
+   (lambda (sentinel)
+     (let ((condition
+             (capture-transport-error
+              (lambda ()
+                (spectacl::parse-return-frame
+                 (format nil
+                         "(:return :thread (:ok (\"\" ~A)) 1)"
+                         (read-eval-sentinel-form-string))
+                 :host "localhost"
+                 :port 4005
+                 :timeout-ms 50)))))
+       (is (typep condition 'spectacl::transport-error))
+       (is (eq :protocol-parse-failed
+               (spectacl::transport-error-reason condition)))
+       (is (eq :unchanged (symbol-value sentinel)))))))
+
 (test parse-frame-header-invalid-hex-signals-protocol-parse-failed
   (let ((condition
           (capture-transport-error

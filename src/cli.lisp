@@ -52,6 +52,20 @@
   (error 'spectacl-error
          :message (apply #'format nil control-string arguments)))
 
+(defun safe-read-from-string (string &key
+                                       (eof-error-p t)
+                                       eof-value
+                                       (start 0)
+                                       end
+                                       preserve-whitespace)
+  (let ((*read-eval* nil))
+    (read-from-string string
+                      eof-error-p
+                      eof-value
+                      :start start
+                      :end end
+                      :preserve-whitespace preserve-whitespace)))
+
 (defun maybe-append-field (plist key value &key include-nil)
   (if (or include-nil value)
       (append plist (list key value))
