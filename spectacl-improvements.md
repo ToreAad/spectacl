@@ -81,14 +81,15 @@ Why it matters:
 `replace-symbol`, `insert-before`, and `insert-after` are a solid base, but
 they should be harder to misuse.
 
-Suggested additions:
+Current direction:
 
-- `--dry-run` to report what would change without writing
-- `--diff` to print a unified diff before applying
-- `--backup` or automatic temp backup files
-- Atomic write-via-temp-file followed by rename
-- `--rollback-on-compile-failure` for users who prefer compile success to be
-  part of the edit transaction
+- `--dry-run` reports what would change without writing
+- `--diff` is a preview-only unified diff
+- Writes go through a sibling temp file followed by rename-over-target
+- `--rollback-on-compile-failure` is opt-in for users who want compile success
+  to be part of the edit transaction
+- `replace-symbol` validates common defining forms so the replacement keeps the
+  same definition identity when possible
 
 Why it matters:
 

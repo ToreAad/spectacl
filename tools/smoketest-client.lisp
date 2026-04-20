@@ -103,6 +103,34 @@
                 "--port" (port-string))
           arguments))
 
+(defun risky-fixture-asd-path ()
+  (namestring
+   (truename
+    (merge-pathnames "tests/fixtures/risky-live-image/risky-live-image.asd"
+                     (uiop:getcwd)))))
+
+(defun load-risky-fixture-system-smoke-test ()
+  (let ((form (format nil
+                      "(progn (require :asdf) (funcall (symbol-function (find-symbol ~S ~S)) ~S) (funcall (symbol-function (find-symbol ~S ~S)) ~S) :risky-live-image-loaded)"
+                      "LOAD-ASD"
+                      "ASDF"
+                      (risky-fixture-asd-path)
+                      "LOAD-SYSTEM"
+                      "ASDF"
+                      "risky-live-image")))
+    (assert-cli-success
+     "Load risky fixture system"
+     (smoketest-command-arguments "eval" form)
+     (lambda (stdout)
+       (search "RISKY-LIVE-IMAGE-LOADED" stdout)))))
+
+(defun assert-risky-symbol-info (label symbol-name expected-substrings)
+  (assert-cli-success
+   label
+   (smoketest-command-arguments "symbol-info" symbol-name)
+   (lambda (stdout)
+     (string-contains-all-p stdout expected-substrings))))
+
 (defun assert-temp-function-value (label call-form expected)
   (assert-cli-success
    label
@@ -116,6 +144,114 @@
    (smoketest-command-arguments "find-definition" canonical-symbol)
    (lambda (stdout)
      (string-contains-all-p stdout (list path-string ":")))))
+
+(defun run-risky-fixture-introspection-smoke-test ()
+  (load-risky-fixture-system-smoke-test)
+  (assert-cli-success
+   "Risky fixture system-files command"
+   (smoketest-command-arguments "system-files" "risky-live-image")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            (list "risky-live-image.asd"
+                                  "package.lisp"
+                                  "macros-specials.lisp"
+                                  "model.lisp"))))
+  (assert-risky-symbol-info
+   "Risky fixture function symbol-info"
+   "risky-live-image.model:risk-summary"
+   '("Symbol: RISKY-LIVE-IMAGE.MODEL:RISK-SUMMARY"
+     "Kinds: function"
+     "Source:"))
+  (assert-risky-symbol-info
+   "Risky fixture macro symbol-info"
+   "risky-live-image.core:with-risk-context"
+   '("Symbol: RISKY-LIVE-IMAGE.CORE:WITH-RISK-CONTEXT"
+     "Kinds: macro"
+     "Source:"))
+  (assert-risky-symbol-info
+   "Risky fixture class symbol-info"
+   "risky-live-image.model:risk-item"
+   '("Symbol: RISKY-LIVE-IMAGE.MODEL:RISK-ITEM"
+     "Kinds: class"
+     "Source:"))
+  (assert-risky-symbol-info
+   "Risky fixture special symbol-info"
+   "risky-live-image.core:*risk-limit*"
+   '("Symbol: RISKY-LIVE-IMAGE.CORE:*RISK-LIMIT*"
+     "Kinds: variable"
+     "Boundp: true"
+     "Value: 10"))
+  (assert-risky-symbol-info
+   "Risky fixture generated function symbol-info"
+   "risky-live-image.core:generated-risk-score"
+   '("Symbol: RISKY-LIVE-IMAGE.CORE:GENERATED-RISK-SCORE"
+     "Kinds: function"
+     "Source:"))
+  (assert-cli-success
+   "Risky fixture methods command"
+   (smoketest-command-arguments "methods" "risky-live-image.model:risk-score")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("RISKY-LIVE-IMAGE.MODEL:RISK-SCORE"
+                              "specializers: RISK-ITEM"
+                              "specializers: SPECIAL-RISK-ITEM"
+                              "source:"))))
+  (assert-cli-success
+   "Risky fixture class-info command"
+   (smoketest-command-arguments "class-info" "risky-live-image.model:risk-item")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("Class RISKY-LIVE-IMAGE.MODEL:RISK-ITEM"
+                              "slot LEVEL"
+                              "slot NAME"
+                              "source:"))))
+  (assert-cli-success
+   "Risky fixture class-of command"
+   (smoketest-command-arguments
+    "class-of"
+    "(risky-live-image.model:make-risk-item :name \"smoke\" :level 3)")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("Class RISKY-LIVE-IMAGE.MODEL:RISK-ITEM"
+                              "source:"))))
+  (assert-cli-success
+   "Risky fixture slots command"
+   (smoketest-command-arguments
+    "slots"
+    "(risky-live-image.model:make-risk-item :name \"smoke\" :level 3)")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("Class RISKY-LIVE-IMAGE.MODEL:RISK-ITEM"
+                              "slot LEVEL | boundp: true | value: 3"
+                              "slot NAME | boundp: true | value: \"smoke\""))))
+  (assert-cli-success
+   "Risky fixture subclasses command"
+   (smoketest-command-arguments "subclasses" "risky-live-image.model:risk-item")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("Subclass RISKY-LIVE-IMAGE.MODEL:SPECIAL-RISK-ITEM"
+                              "source:"))))
+  (assert-cli-success
+   "Risky fixture macroexpand command"
+   (smoketest-command-arguments
+    "macroexpand"
+    "(risky-live-image.core:with-risk-context (7) (risky-live-image.core:generated-risk-score 2))")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("LET"
+                              "RISKY-LIVE-IMAGE.CORE:*RISK-LIMIT*"
+                              "RISKY-LIVE-IMAGE.CORE:GENERATED-RISK-SCORE"))))
+  (assert-cli-success
+   "Risky fixture find-variable-refs command"
+   (smoketest-command-arguments
+    "find-variable-refs"
+    "risky-live-image.core:*risk-limit*"
+    "--mode"
+    "refs")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("reference"
+                              "RISK-LIMIT")))))
 
 (defun run-recompile-file-smoke-phase (path-string function-name canonical-symbol call-form)
   (write-smoke-source path-string function-name 7)
@@ -278,6 +414,87 @@
         (when (probe-file path)
           (delete-file path))))))
 
+(defun fixture-style-smoke-source (package-name extra-value)
+  (format nil
+          "(defpackage #:~A (:use #:cl) (:export #:fixture-score #:*fixture-limit*))~%(in-package #:~A)~%(defparameter *fixture-limit* 4)~%(defun fixture-score (value) (+ value *fixture-limit* ~D))~%"
+          package-name
+          package-name
+          extra-value))
+
+(defun write-fixture-style-smoke-source (path package-name extra-value)
+  (write-smoke-form path (fixture-style-smoke-source package-name extra-value)))
+
+(defun run-fixture-style-edit-workflow-smoke-test ()
+  (let* ((source-path (make-temp-source-path))
+         (failing-replacement-path (make-temp-source-path))
+         (package-name (format nil "spectacl-smoke-fixture-~A"
+                               (string-downcase (symbol-name (gensym "PKG-")))))
+         (canonical-symbol (format nil "~A:FIXTURE-SCORE"
+                                   (string-upcase package-name)))
+         (call-form (format nil "(~A:fixture-score 5)" package-name))
+         (source-path-string (namestring source-path))
+         (failing-path-string (namestring failing-replacement-path))
+         (successful-source (fixture-style-smoke-source package-name 10)))
+    (unwind-protect
+         (progn
+           (write-fixture-style-smoke-source source-path-string package-name 0)
+           (assert-cli-success
+            "Load fixture-style temp source for edit workflow"
+            (smoketest-command-arguments "recompile-file" source-path-string)
+            (lambda (stdout)
+              (string-contains-all-p stdout
+                                     (list "Compiled and loaded"
+                                           source-path-string))))
+           (assert-temp-function-value
+            "Eval fixture-style temp function before edit"
+            call-form
+            9)
+           (assert-cli-success
+            "Replace fixture-style symbol command"
+            (smoketest-command-arguments
+             "replace-symbol" "--stdin" "--recompile" canonical-symbol)
+            (lambda (stdout)
+              (search (format nil "Replaced ~A" canonical-symbol) stdout))
+            :stdin "(defun fixture-score (value) (+ value *fixture-limit* 10))")
+           (assert-temp-function-value
+            "Eval fixture-style temp function after edit"
+            call-form
+            19)
+           (unless (string= successful-source
+                            (uiop:read-file-string source-path-string))
+             (fail-smoketest "Fixture-style edit did not produce expected source contents~%"))
+           (write-smoke-form failing-path-string
+                             "(defun fixture-score (value) (handler-case value (error)))")
+           (let ((artifacts-before (length (edit-temp-artifacts source-path))))
+             (assert-cli-failure
+              "Replace fixture-style rollback command"
+              (smoketest-command-arguments
+               "replace-symbol"
+               "--recompile"
+               "--rollback-on-compile-failure"
+               canonical-symbol
+               failing-path-string)
+              (lambda (stderr)
+                (and (search "recompilation failed" stderr)
+                     (search "rolled back" stderr))))
+             (unless (string= successful-source
+                              (uiop:read-file-string source-path-string))
+               (fail-smoketest "Fixture-style rollback did not restore source contents~%"))
+             (unless (= artifacts-before
+                        (length (edit-temp-artifacts source-path)))
+               (fail-smoketest "Fixture-style rollback left temporary files behind~%")))
+           (assert-temp-function-value
+            "Eval fixture-style temp function after rollback"
+            call-form
+            19)
+           (assert-temp-definition-location
+            "Find-definition fixture-style temp function after edit workflow"
+            canonical-symbol
+            source-path-string))
+      (dolist (path (list source-path failing-replacement-path))
+        (when (probe-file path)
+          (delete-file path))))))
+
 (assert-cli-success
  "Ping command"
  (smoketest-command-arguments "ping")
@@ -344,11 +561,13 @@
    (string-contains-all-p stdout
                           (list "src/main.lisp" ":"))))
 
+(run-risky-fixture-introspection-smoke-test)
 (run-recompile-workflow-smoke-test)
 (run-runtime-introspection-smoke-test)
 (run-edit-workflow-smoke-test)
+(run-fixture-style-edit-workflow-smoke-test)
 
-(format t "Smoke test ping/image-info/capabilities/system-files/eval/class-of/slots/subclasses/signature/find-definition/recompile-file/recompile/replace-symbol passed against ~A:~D~%"
+(format t "Smoke test ping/image-info/capabilities/system-files/eval/symbol-info/methods/class-info/class-of/slots/subclasses/macroexpand/find-variable-refs/signature/find-definition/recompile-file/recompile/replace-symbol passed against ~A:~D~%"
         *smoketest-host*
         *smoketest-port*)
 (finish-output)

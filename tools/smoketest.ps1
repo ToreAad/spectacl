@@ -2,7 +2,7 @@ param(
     [string]$HostName = 'localhost',
     [int]$Port = 4005,
     [int]$StartupTimeoutSeconds = 15,
-    [int]$ClientTimeoutSeconds = 15
+    [int]$ClientTimeoutSeconds = 30
 )
 
 $ErrorActionPreference = 'Stop'

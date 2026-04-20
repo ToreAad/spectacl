@@ -23,6 +23,7 @@
                (:file "tests/transport")
                (:file "tests/query")
                (:file "tests/recompile")
+               (:file "tests/fixtures")
                (:file "tests/structured")
                (:file "tests/edit")
                (:file "tests/main"))

@@ -126,6 +126,7 @@ missing ASDF, missing MOP support, or missing Slynk debugger/xref support.
 - `build.lisp`: standalone executable builder
 - `test.lisp`: FiveAM unit-test entrypoint
 - `tests/`: unit tests
+- `tests/fixtures/risky-live-image/`: ASDF fixture project used by unit and smoke coverage
 - `tools/smoketest.ps1`: live smoke harness
 - `tools/smoketest-client.lisp`: smoke client executed against a live image
 
@@ -219,18 +220,36 @@ Run the unit suite with:
 task test
 ```
 
+The unit suite includes fixture-backed checks against
+`tests/fixtures/risky-live-image/`, a small ASDF project that covers macros,
+macro-generated functions, generic functions and methods, special variables,
+classes, slots, package boundaries, and multi-file load order. It also verifies
+structured JSON and Lisp envelopes for deterministic failure paths including
+missing symbols, missing source locations, source read errors, compile failures,
+load failures, and transport failures.
+
 Run the live smoke test against a temporary local Slynk server with:
 
 ```powershell
 task smoketest
 ```
 
-The smoke test covers `ping`, `image-info`, `capabilities`, `system-files`,
-`eval`, `class-of`, `slots`, `subclasses`, `signature`, `find-definition`,
-`recompile-file`, `recompile`, and `replace-symbol` including
-stdin-based replacement and rollback-on-compile-failure. If port `4005` is
-already occupied,
+The smoke test loads the fixture ASDF system into the temporary Slynk image and
+covers `ping`, `image-info`, `capabilities`, `system-files`, `symbol-info`,
+`methods`, `class-info`, `class-of`, `slots`, `subclasses`, `macroexpand`,
+`find-variable-refs`, `eval`, `signature`, `find-definition`,
+`recompile-file`, `recompile`, and `replace-symbol` including stdin-based
+replacement and rollback-on-compile-failure. If port `4005` is already occupied,
 `tools/smoketest.ps1` will stop rather than reusing the existing listener.
+
+Debugger and low-level transport coverage is intentionally split. Deterministic
+debugger states such as no active debugger, missing sessions, frame source
+without source, and structured debugger envelopes are unit-tested. Transport
+malformed headers, partial responses, protocol parse failures, timeout behavior,
+and machine-readable transport envelopes are also unit-tested. Manual live
+debugger checks are still useful for interactive stops with real restarts,
+locals, frame source, and condition data because those states are brittle to
+create repeatably in the smoke harness.
 
 ## Standalone Executable
 
