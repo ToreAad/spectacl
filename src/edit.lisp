@@ -19,66 +19,70 @@
                          (append arguments (list synopsis)))
          :show-usage-p t))
 
+(defun edit-option-key (option)
+  (cond
+    ((string= option "--dry-run") :dry-run-p)
+    ((string= option "--diff") :diff-p)
+    ((string= option "--recompile") :recompile-p)
+    ((string= option "--rollback-on-compile-failure") :rollback-p)
+    ((string= option "--stdin") :stdin-p)
+    (t nil)))
+
+(defun mark-edit-option (options option synopsis)
+  (let ((key (edit-option-key option)))
+    (unless key
+      (signal-edit-option-error synopsis "Unknown option: ~A" option))
+    (when (getf options key)
+      (signal-edit-option-error synopsis "Duplicate option: ~A" option))
+    (setf (getf options key) t)
+    options))
+
+(defun validate-edit-option-combination (options synopsis)
+  (let ((preview-p (or (getf options :dry-run-p)
+                       (getf options :diff-p))))
+    (when (and (getf options :dry-run-p)
+               (getf options :diff-p))
+      (signal-edit-option-error synopsis
+                                "Choose at most one preview option: --dry-run or --diff"))
+    (when (and preview-p (getf options :recompile-p))
+      (signal-edit-option-error synopsis
+                                "Preview options cannot be combined with --recompile"))
+    (when (and preview-p (getf options :rollback-p))
+      (signal-edit-option-error synopsis
+                                "Preview options cannot be combined with --rollback-on-compile-failure"))
+    (when (and (getf options :rollback-p)
+               (not (getf options :recompile-p)))
+      (signal-edit-option-error synopsis
+                                "--rollback-on-compile-failure requires --recompile"))))
+
+(defun validate-edit-operand-count (options arguments synopsis)
+  (cond
+    ((getf options :stdin-p)
+     (unless (= (length arguments) 1)
+       (signal-cli-error "Usage: spectacl ~A" synopsis)))
+    ((/= (length arguments) 2)
+     (signal-cli-error "Usage: spectacl ~A" synopsis))))
+
+(defun edit-options-with-preview (options)
+  (list :dry-run-p (getf options :dry-run-p)
+        :diff-p (getf options :diff-p)
+        :preview-p (or (getf options :dry-run-p)
+                       (getf options :diff-p))
+        :recompile-p (getf options :recompile-p)
+        :rollback-p (getf options :rollback-p)
+        :stdin-p (getf options :stdin-p)))
+
 (defun parse-edit-command-arguments (context command-name)
   (let ((arguments (copy-list (cli-context-command-arguments context)))
-        (dry-run-p nil)
-        (diff-p nil)
-        (recompile-p nil)
-        (rollback-p nil)
-        (stdin-p nil)
+        (options '())
         (synopsis (edit-command-synopsis command-name)))
     (loop while (and arguments
                      (command-option-argument-p (first arguments)))
           for option = (pop arguments)
-          do (cond
-               ((string= option "--dry-run")
-                (when dry-run-p
-                  (signal-edit-option-error synopsis "Duplicate option: --dry-run"))
-                (setf dry-run-p t))
-               ((string= option "--diff")
-                (when diff-p
-                  (signal-edit-option-error synopsis "Duplicate option: --diff"))
-                (setf diff-p t))
-               ((string= option "--recompile")
-                (when recompile-p
-                  (signal-edit-option-error synopsis "Duplicate option: --recompile"))
-                (setf recompile-p t))
-               ((string= option "--rollback-on-compile-failure")
-                (when rollback-p
-                  (signal-edit-option-error synopsis
-                                            "Duplicate option: --rollback-on-compile-failure"))
-                (setf rollback-p t))
-               ((string= option "--stdin")
-                (when stdin-p
-                  (signal-edit-option-error synopsis
-                                            "Duplicate option: --stdin"))
-                (setf stdin-p t))
-               (t
-                (signal-edit-option-error synopsis "Unknown option: ~A" option))))
-    (when (and dry-run-p diff-p)
-      (signal-edit-option-error synopsis
-                                "Choose at most one preview option: --dry-run or --diff"))
-    (when (and (or dry-run-p diff-p) recompile-p)
-      (signal-edit-option-error synopsis
-                                "Preview options cannot be combined with --recompile"))
-    (when (and (or dry-run-p diff-p) rollback-p)
-      (signal-edit-option-error synopsis
-                                "Preview options cannot be combined with --rollback-on-compile-failure"))
-    (when (and rollback-p (not recompile-p))
-      (signal-edit-option-error synopsis
-                                "--rollback-on-compile-failure requires --recompile"))
-    (cond
-      (stdin-p
-       (unless (= (length arguments) 1)
-         (signal-cli-error "Usage: spectacl ~A" synopsis)))
-      ((/= (length arguments) 2)
-       (signal-cli-error "Usage: spectacl ~A" synopsis)))
-    (values (list :dry-run-p dry-run-p
-                  :diff-p diff-p
-                  :preview-p (or dry-run-p diff-p)
-                  :recompile-p recompile-p
-                  :rollback-p rollback-p
-                  :stdin-p stdin-p)
+          do (setf options (mark-edit-option options option synopsis)))
+    (validate-edit-option-combination options synopsis)
+    (validate-edit-operand-count options arguments synopsis)
+    (values (edit-options-with-preview options)
             (first arguments)
             (second arguments))))
 
@@ -87,8 +91,9 @@
        (newline-character-p (char text 0))))
 
 (defun string-ends-with-newline-p (text)
-  (and (plusp (length text))
-       (newline-character-p (char text (1- (length text))))))
+  (let ((length (length text)))
+    (and (plusp length)
+         (newline-character-p (char text (1- length))))))
 
 (defun blank-line-separator (newline-style)
   (concatenate 'string newline-style newline-style))
@@ -257,10 +262,15 @@
              (definition-designator-text source-designator))))))))
 
 (defun trim-diff-line-ending (line)
-  (if (and (plusp (length line))
-           (char= (char line (1- (length line))) #\Return))
-      (subseq line 0 (1- (length line)))
-      line))
+  (let ((end (length line)))
+    (if (and (plusp end)
+             (char= (char line (1- end)) #\Return))
+        (subseq line 0 (1- end))
+        line)))
+
+(defun cons-trimmed-diff-line (text start end lines)
+  (cons (trim-diff-line-ending (subseq text start end))
+        lines))
 
 (defun split-text-into-diff-lines (text)
   (if (zerop (length text))
@@ -268,23 +278,23 @@
       (let ((lines '())
             (start 0)
             (limit (length text)))
-        (loop
-          (let ((newline (position #\Newline text :start start)))
-            (if newline
-                (progn
-                  (push (trim-diff-line-ending (subseq text start newline)) lines)
-                  (setf start (1+ newline))
-                  (when (>= start limit)
-                    (return (nreverse lines))))
-                (progn
-                  (when (< start limit)
-                    (push (trim-diff-line-ending (subseq text start limit)) lines))
-                  (return (nreverse lines)))))))))
+        (loop for newline = (position #\Newline text :start start)
+              while newline
+              do (setf lines (cons-trimmed-diff-line text start newline lines)
+                       start (1+ newline)))
+        (when (< start limit)
+          (setf lines (cons-trimmed-diff-line text start limit lines)))
+        (nreverse lines))))
 
-(defun compute-line-diff-operations (old-lines new-lines)
-  (let* ((old-vector (coerce old-lines 'vector))
-         (new-vector (coerce new-lines 'vector))
-         (old-count (length old-vector))
+(defun line-diff-cell-value (old-vector new-vector matrix old-index new-index)
+  (if (string= (aref old-vector old-index)
+               (aref new-vector new-index))
+      (1+ (aref matrix (1+ old-index) (1+ new-index)))
+      (max (aref matrix (1+ old-index) new-index)
+           (aref matrix old-index (1+ new-index)))))
+
+(defun make-line-diff-matrix (old-vector new-vector)
+  (let* ((old-count (length old-vector))
          (new-count (length new-vector))
          (matrix (make-array (list (1+ old-count) (1+ new-count))
                              :element-type 'fixnum
@@ -292,29 +302,44 @@
     (loop for old-index downfrom (1- old-count) to 0
           do (loop for new-index downfrom (1- new-count) to 0
                    do (setf (aref matrix old-index new-index)
-                            (if (string= (aref old-vector old-index)
-                                         (aref new-vector new-index))
-                                (1+ (aref matrix (1+ old-index) (1+ new-index)))
-                                (max (aref matrix (1+ old-index) new-index)
-                                     (aref matrix old-index (1+ new-index)))))))
+                            (line-diff-cell-value old-vector
+                                                  new-vector
+                                                  matrix
+                                                  old-index
+                                                  new-index))))
+    matrix))
+
+(defun line-diff-step (old-vector new-vector matrix old-index new-index)
+  (cond
+    ((string= (aref old-vector old-index)
+              (aref new-vector new-index))
+     (values :equal
+             (aref old-vector old-index)
+             (1+ old-index)
+             (1+ new-index)))
+    (t
+     (let ((delete-score (aref matrix (1+ old-index) new-index))
+           (insert-score (aref matrix old-index (1+ new-index))))
+       (if (>= delete-score insert-score)
+           (values :delete (aref old-vector old-index) (1+ old-index) new-index)
+           (values :insert (aref new-vector new-index) old-index (1+ new-index)))))))
+
+(defun compute-line-diff-operations (old-lines new-lines)
+  (let* ((old-vector (coerce old-lines 'vector))
+         (new-vector (coerce new-lines 'vector))
+         (old-count (length old-vector))
+         (new-count (length new-vector))
+         (matrix (make-line-diff-matrix old-vector new-vector)))
     (let ((old-index 0)
           (new-index 0)
           (operations '()))
       (loop while (and (< old-index old-count)
                        (< new-index new-count))
-            do (cond
-                 ((string= (aref old-vector old-index)
-                           (aref new-vector new-index))
-                  (push (list :equal (aref old-vector old-index)) operations)
-                  (incf old-index)
-                  (incf new-index))
-                 ((>= (aref matrix (1+ old-index) new-index)
-                      (aref matrix old-index (1+ new-index)))
-                  (push (list :delete (aref old-vector old-index)) operations)
-                  (incf old-index))
-                 (t
-                  (push (list :insert (aref new-vector new-index)) operations)
-                  (incf new-index))))
+            do (multiple-value-bind (tag line next-old-index next-new-index)
+                   (line-diff-step old-vector new-vector matrix old-index new-index)
+                 (push (list tag line) operations)
+                 (setf old-index next-old-index
+                       new-index next-new-index)))
       (loop while (< old-index old-count)
             do (push (list :delete (aref old-vector old-index)) operations)
                (incf old-index))
@@ -365,46 +390,58 @@
       (write-string (getf operation :line) stream)
       (terpri stream))))
 
+(defun changed-diff-operation-p (operation)
+  (not (eq (getf operation :tag) :equal)))
+
+(defun skip-equal-diff-operations (operations index operation-count)
+  (loop while (and (< index operation-count)
+                   (not (changed-diff-operation-p (nth index operations))))
+        do (incf index))
+  index)
+
+(defun scan-diff-hunk-last-change (operations index operation-count)
+  (let ((last-change index)
+        (scan (1+ index)))
+    (loop while (< scan operation-count)
+          do (if (changed-diff-operation-p (nth scan operations))
+                 (setf last-change scan
+                       scan (1+ scan))
+                 (if (> (- scan last-change) +unified-diff-context-lines+)
+                     (return)
+                     (incf scan))))
+    last-change))
+
+(defun diff-hunk-range (operations first-change operation-count)
+  (let* ((last-change (scan-diff-hunk-last-change operations
+                                                  first-change
+                                                  operation-count))
+         (hunk-start (max 0 (- first-change +unified-diff-context-lines+)))
+         (hunk-end (min operation-count
+                        (+ last-change +unified-diff-context-lines+ 1))))
+    (values hunk-start hunk-end)))
+
+(defun write-unified-diff-hunks (stream operations)
+  (let ((index 0)
+        (operation-count (length operations)))
+    (loop while (< index operation-count)
+          do (setf index
+                   (skip-equal-diff-operations operations index operation-count))
+             (when (< index operation-count)
+               (multiple-value-bind (hunk-start hunk-end)
+                   (diff-hunk-range operations index operation-count)
+                 (write-unified-diff-hunk stream
+                                          (subseq operations hunk-start hunk-end))
+                 (setf index hunk-end))))))
+
 (defun render-unified-diff (original-content updated-content)
   (let* ((operations (annotate-diff-operations
                       (compute-line-diff-operations
                        (split-text-into-diff-lines original-content)
                        (split-text-into-diff-lines updated-content)))))
-    (when (find-if (lambda (operation)
-                     (not (eq (getf operation :tag) :equal)))
-                   operations)
+    (when (find-if #'changed-diff-operation-p operations)
       (with-output-to-string (stream)
         (format stream "--- current~%+++ updated~%")
-        (let ((index 0)
-              (operation-count (length operations)))
-          (loop while (< index operation-count)
-                do (loop while (and (< index operation-count)
-                                    (eq (getf (nth index operations) :tag) :equal))
-                         do (incf index))
-                   (when (>= index operation-count)
-                     (return))
-                   (let ((first-change index)
-                         (last-change index)
-                         (scan (1+ index)))
-                     (loop while (< scan operation-count)
-                           do (if (eq (getf (nth scan operations) :tag) :equal)
-                                  (if (> (- scan last-change)
-                                         +unified-diff-context-lines+)
-                                      (return)
-                                      (incf scan))
-                                  (progn
-                                    (setf last-change scan)
-                                    (incf scan))))
-                     (let* ((hunk-start (max 0
-                                             (- first-change
-                                                +unified-diff-context-lines+)))
-                            (hunk-end (min operation-count
-                                           (+ last-change
-                                              +unified-diff-context-lines+
-                                              1))))
-                       (write-unified-diff-hunk stream
-                                                (subseq operations hunk-start hunk-end))
-                       (setf index hunk-end)))))))))
+        (write-unified-diff-hunks stream operations)))))
 
 (defun edit-target-status-result (command-name symbol-name target)
   (case (normalize-response-status target)
@@ -448,38 +485,48 @@
    :result (edit-base-payload plan
                               :edit-applied nil
                               :write-succeeded nil
-                              :rolled-back nil
-                              :recompiled nil)))
+                               :rolled-back nil
+                               :recompiled nil)))
+
+(defun append-detail-message-field (payload message)
+  (if message
+      (append payload (list :detail-message message))
+      payload))
+
+(defun edit-recompiled-p (recompile-response)
+  (and recompile-response
+       (eq (getf recompile-response :status) :ok)))
+
+(defun edit-recompile-success-payload (plan payload recompile-response)
+  (append-detail-message-field
+   (append payload
+           (list :duration (getf recompile-response :duration)
+                 :recompile-message
+                 (format nil "Recompiled ~A" (getf plan :target-symbol))))
+   (getf recompile-response :message)))
+
+(defun make-edit-success-recompile-result (plan payload recompile-response)
+  (let ((diagnostics (normalize-diagnostics (getf recompile-response :notes))))
+    (make-command-result
+     (getf plan :command-name)
+     :ok
+     :message (getf plan :edit-message)
+     :result (edit-recompile-success-payload plan payload recompile-response)
+     :diagnostics diagnostics)))
 
 (defun make-edit-success-result (plan &optional recompile-response)
   (let ((payload (edit-base-payload plan
-                                    :edit-applied t
-                                    :write-succeeded t
-                                    :rolled-back nil
-                                    :recompiled (and recompile-response
-                                                     (eq (getf recompile-response :status) :ok)))))
+                                     :edit-applied t
+                                     :write-succeeded t
+                                     :rolled-back nil
+                                     :recompiled (edit-recompiled-p recompile-response))))
     (if (null recompile-response)
         (make-command-result
          (getf plan :command-name)
          :ok
          :message (getf plan :edit-message)
          :result payload)
-        (let* ((diagnostics (normalize-diagnostics (getf recompile-response :notes)))
-               (extended-payload (append payload
-                                         (list :duration (getf recompile-response :duration)
-                                               :recompile-message
-                                               (format nil "Recompiled ~A"
-                                                       (getf plan :target-symbol))))))
-          (when (getf recompile-response :message)
-            (setf extended-payload
-                  (append extended-payload
-                          (list :detail-message (getf recompile-response :message)))))
-          (make-command-result
-           (getf plan :command-name)
-           :ok
-           :message (getf plan :edit-message)
-           :result extended-payload
-           :diagnostics diagnostics)))))
+        (make-edit-success-recompile-result plan payload recompile-response))))
 
 (defun make-edit-compile-failed-result (plan recompile-response rolled-back-p)
   (let* ((diagnostics (normalize-diagnostics (getf recompile-response :notes)))
@@ -555,21 +602,26 @@
                 diff)
         (getf result :message))))
 
+(defun edit-recompile-success-lines (result payload)
+  (remove nil
+          (list (getf result :message)
+                (getf payload :recompile-message)
+                (compilation-note-summary (getf result :diagnostics)))))
+
+(defun emit-edit-ok-text (result)
+  (let ((payload (getf result :result)))
+    (cond
+      ((getf payload :preview)
+       (emit-text (edit-preview-output result)))
+      ((getf payload :recompile-requested)
+       (emit-lines (edit-recompile-success-lines result payload)))
+      (t
+       (emit-text (getf result :message))))))
+
 (defun emit-edit-text (result)
   (case (getf result :status)
     (:ok
-     (let ((payload (getf result :result)))
-       (cond
-         ((getf payload :preview)
-          (emit-text (edit-preview-output result)))
-         ((getf payload :recompile-requested)
-          (emit-lines
-           (remove nil
-                   (list (getf result :message)
-                         (getf payload :recompile-message)
-                         (compilation-note-summary (getf result :diagnostics))))))
-         (t
-          (emit-text (getf result :message))))))
+     (emit-edit-ok-text result))
     (:compile-failed
      (signal-edit-compilation-failure result))
     (:read-error
@@ -595,6 +647,24 @@
       (read-single-top-level-form-file-data new-form-file
                                             :package-name package-name)))
 
+(defun make-edit-plan-data (command-name options source-data edit-data)
+  (destructuring-bind (source-file content updated-content target-start)
+      source-data
+    (destructuring-bind (target-symbol diff-text) edit-data
+      (let ((edit-target (list :symbol target-symbol :file source-file)))
+        (list :command-name command-name
+              :target-symbol target-symbol
+              :source-file source-file
+              :original-content content
+              :updated-content updated-content
+              :target-start target-start
+              :preview-p (getf options :preview-p)
+              :recompile-p (getf options :recompile-p)
+              :rollback-p (getf options :rollback-p)
+              :diff-text diff-text
+              :preview-message (edit-command-preview-message command-name edit-target)
+              :edit-message (edit-command-success-message command-name edit-target))))))
+
 (defun prepare-edit-plan (command-name options target new-form-file)
   (multiple-value-bind (source-file offset line column content start end form-text)
       (source-form-data-at-location (getf target :location))
@@ -610,25 +680,39 @@
             (apply-source-edit-operation command-name
                                          content
                                          start
-                                         end
-                                         new-form-text
-                                         newline-style)
-          (let* ((edit-target (list :symbol target-symbol :file source-file))
-                 (preview-p (getf options :preview-p))
-                 (diff-text (and (getf options :diff-p)
-                                 (render-unified-diff content updated-content))))
-            (list :command-name command-name
-                  :target-symbol target-symbol
-                  :source-file source-file
-                  :original-content content
-                  :updated-content updated-content
-                  :target-start target-start
-                  :preview-p preview-p
-                  :recompile-p (getf options :recompile-p)
-                  :rollback-p (getf options :rollback-p)
-                  :diff-text diff-text
-                  :preview-message (edit-command-preview-message command-name edit-target)
-                  :edit-message (edit-command-success-message command-name edit-target))))))))
+                                          end
+                                          new-form-text
+                                          newline-style)
+          (let ((diff-text (and (getf options :diff-p)
+                                (render-unified-diff content updated-content))))
+            (make-edit-plan-data command-name
+                                 options
+                                 (list source-file content
+                                       updated-content target-start)
+                                 (list target-symbol diff-text))))))))
+
+(defun handle-edit-recompile-response (plan recompile-response)
+  (case (normalize-response-status recompile-response)
+    (:ok
+     (make-edit-success-result plan recompile-response))
+    (:compile-failed
+     (when (getf plan :rollback-p)
+       (write-source-file-string (getf plan :source-file)
+                                 (getf plan :original-content)))
+     (make-edit-compile-failed-result plan
+                                      recompile-response
+                                      (getf plan :rollback-p)))
+    (t
+     (signal-runtime-error "Unexpected recompile response: ~S"
+                           recompile-response))))
+
+(defun execute-edit-recompile-plan (context plan)
+  (let ((recompile-response
+          (recompile-response-for-source context
+                                         (getf plan :updated-content)
+                                         (getf plan :target-start)
+                                         (getf plan :source-file))))
+    (handle-edit-recompile-response plan recompile-response)))
 
 (defun execute-edit-plan (context plan)
   (if (getf plan :preview-p)
@@ -637,24 +721,7 @@
         (write-source-file-string (getf plan :source-file)
                                   (getf plan :updated-content))
         (if (getf plan :recompile-p)
-            (let ((recompile-response
-                    (recompile-response-for-source context
-                                                   (getf plan :updated-content)
-                                                   (getf plan :target-start)
-                                                   (getf plan :source-file))))
-              (case (normalize-response-status recompile-response)
-                (:ok
-                 (make-edit-success-result plan recompile-response))
-                (:compile-failed
-                 (when (getf plan :rollback-p)
-                   (write-source-file-string (getf plan :source-file)
-                                             (getf plan :original-content)))
-                 (make-edit-compile-failed-result plan
-                                                  recompile-response
-                                                  (getf plan :rollback-p)))
-                (t
-                 (signal-runtime-error "Unexpected recompile response: ~S"
-                                       recompile-response))))
+            (execute-edit-recompile-plan context plan)
             (make-edit-success-result plan)))))
 
 (defun emit-edit-read-error (context command-name symbol-name target condition)

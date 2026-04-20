@@ -259,6 +259,10 @@
          (funcall thunk stream)
       (close stream))))
 
+(defun connect-slynk-socket (socket host port)
+  (let ((address (resolve-host-address host)))
+    (sb-bsd-sockets:socket-connect socket address port)))
+
 (defun signal-slynk-communication-error (host port timeout-ms phase condition)
   (signal-detailed-transport-error
    (if (connection-refused-condition-p condition)
@@ -285,7 +289,7 @@
                (call-with-deadline
                 deadline host port timeout-ms :connect
                 (lambda ()
-                  (sb-bsd-sockets:socket-connect socket (resolve-host-address host) port)))
+                  (connect-slynk-socket socket host port)))
                (call-with-open-slynk-stream socket thunk))
            (transport-error (condition)
              (error condition))

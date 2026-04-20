@@ -346,6 +346,17 @@
                             input-path))
     (subseq content start next-offset)))
 
+(defun ensure-single-top-level-stdin-tail (content start next-offset)
+  (let ((tail (skip-insignificant-content content next-offset)))
+    (unless (>= tail (length content))
+      (signal-runtime-error "Standard input must contain exactly one top-level form"))
+    (subseq content start next-offset)))
+
+(defun single-top-level-form-text (content start next-offset input-path stdin-p)
+  (if stdin-p
+      (ensure-single-top-level-stdin-tail content start next-offset)
+      (ensure-single-top-level-form-tail content start next-offset input-path)))
+
 (defun call-with-source-read-package (package-name thunk)
   (let ((package (and package-name
                       (find-package package-name))))
@@ -373,17 +384,11 @@
            (multiple-value-bind (form next-offset)
                (read-from-string content nil +single-form-eof+ :start start)
              (ensure-single-top-level-form form input-path)
-             (values (if stdin-p
-                         (let ((tail (skip-insignificant-content content next-offset)))
-                           (unless (>= tail (length content))
-                             (signal-runtime-error
-                              "Standard input must contain exactly one top-level form"))
-                           (subseq content start next-offset))
-                         (ensure-single-top-level-form-tail
-                          content
-                          start
-                          next-offset
-                          input-path))
+             (values (single-top-level-form-text content
+                                                 start
+                                                 next-offset
+                                                 input-path
+                                                 stdin-p)
                      form))))
       (spectacl-error (condition)
         (error condition))

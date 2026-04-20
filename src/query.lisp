@@ -686,12 +686,14 @@
                  :frame-index frame-index
                  :source nil)))
 
+(defun first-result-location-text (result)
+  (source-location-text
+   (first (getf (getf result :result) :locations))))
+
 (defun emit-find-definition-text (result)
   (case (getf result :status)
     (:ok
-     (emit-text
-      (source-location-text
-       (first (getf (getf result :result) :locations)))))
+     (emit-text (first-result-location-text result)))
     (t
      (emit-text (getf result :message)))))
 
@@ -706,43 +708,59 @@
     (t
      (emit-text (getf result :message)))))
 
+(defun debugger-attach-lines (payload)
+  (let* ((condition (getf payload :condition))
+         (summary (or (getf condition :summary)
+                      (getf condition :message)
+                      "")))
+    (remove nil
+            (list (format nil "Debugger session ~A attached"
+                          (getf payload :session-id))
+                  (and (plusp (length summary))
+                       (format nil "Condition: ~A" summary))
+                  (format nil "Frames: ~D  Restarts: ~D"
+                          (getf payload :frame-count)
+                          (getf payload :restart-count))))))
+
 (defun emit-debugger-attach-text (result)
   (case (getf result :status)
     (:ok
-     (let* ((payload (getf result :result))
-            (condition (getf payload :condition))
-            (summary (or (getf condition :summary)
-                         (getf condition :message)
-                         ""))
-            (lines (remove nil
-                           (list (format nil "Debugger session ~A attached"
-                                         (getf payload :session-id))
-                                 (and (plusp (length summary))
-                                      (format nil "Condition: ~A" summary))
-                                 (format nil "Frames: ~D  Restarts: ~D"
-                                         (getf payload :frame-count)
-                                         (getf payload :restart-count))))))
-       (emit-lines lines)))
+     (emit-lines (debugger-attach-lines (getf result :result))))
     (t
      (emit-text (getf result :message)))))
+
+(defun debugger-frame-line (frame)
+  (format nil "[~D] ~A"
+          (getf frame :index)
+          (getf frame :description)))
+
+(defun emit-debugger-frame-lines (payload frames)
+  (if frames
+      (emit-lines (mapcar #'debugger-frame-line frames))
+      (emit-text (format nil
+                         "No frames available in debugger session ~A"
+                         (getf payload :session-id)))))
 
 (defun emit-debugger-backtrace-text (result)
   (case (getf result :status)
     (:ok
      (let* ((payload (getf result :result))
             (frames (getf payload :frames)))
-       (if frames
-           (emit-lines
-            (mapcar (lambda (frame)
-                      (format nil "[~D] ~A"
-                              (getf frame :index)
-                              (getf frame :description)))
-                    frames))
-           (emit-text (format nil
-                              "No frames available in debugger session ~A"
-                              (getf payload :session-id))))))
+       (emit-debugger-frame-lines payload frames)))
     (t
      (emit-text (getf result :message)))))
+
+(defun debugger-local-line (local)
+  (format nil "~A = ~A"
+          (getf local :name)
+          (getf local :value)))
+
+(defun debugger-catch-tag-line (tag)
+  (format nil "catch-tag: ~A" tag))
+
+(defun debugger-frame-locals-lines (locals catch-tags)
+  (append (mapcar #'debugger-local-line locals)
+          (mapcar #'debugger-catch-tag-line catch-tags)))
 
 (defun emit-debugger-frame-locals-text (result)
   (case (getf result :status)
@@ -751,15 +769,7 @@
             (frame-index (getf payload :frame-index))
             (locals (getf payload :locals))
             (catch-tags (getf payload :catch-tags))
-            (lines (append
-                    (mapcar (lambda (local)
-                              (format nil "~A = ~A"
-                                      (getf local :name)
-                                      (getf local :value)))
-                            locals)
-                    (mapcar (lambda (tag)
-                              (format nil "catch-tag: ~A" tag))
-                            catch-tags))))
+            (lines (debugger-frame-locals-lines locals catch-tags)))
        (if lines
            (emit-lines lines)
            (emit-text (format nil
@@ -768,46 +778,56 @@
     (t
      (emit-text (getf result :message)))))
 
+(defun result-source-location-text (result)
+  (source-location-text
+   (getf (getf result :result) :source)))
+
 (defun emit-debugger-frame-source-text (result)
   (case (getf result :status)
     (:ok
-     (emit-text
-      (source-location-text
-       (getf (getf result :result) :source))))
+     (emit-text (result-source-location-text result)))
     (t
      (emit-text (getf result :message)))))
+
+(defun debugger-restart-line (restart)
+  (format nil "[~D] ~A - ~A"
+          (getf restart :index)
+          (getf restart :name)
+          (getf restart :description)))
+
+(defun emit-debugger-restart-lines (payload restarts)
+  (if restarts
+      (emit-lines (mapcar #'debugger-restart-line restarts))
+      (emit-text (format nil
+                         "No restarts available in debugger session ~A"
+                         (getf payload :session-id)))))
 
 (defun emit-debugger-restarts-text (result)
   (case (getf result :status)
     (:ok
      (let* ((payload (getf result :result))
             (restarts (getf payload :restarts)))
-       (if restarts
-           (emit-lines
-            (mapcar (lambda (restart)
-                      (format nil "[~D] ~A - ~A"
-                              (getf restart :index)
-                              (getf restart :name)
-                              (getf restart :description)))
-                    restarts))
-           (emit-text (format nil
-                              "No restarts available in debugger session ~A"
-                              (getf payload :session-id))))))
+       (emit-debugger-restart-lines payload restarts)))
     (t
      (emit-text (getf result :message)))))
+
+(defun debugger-condition-extra-line (condition)
+  (let ((extra (getf condition :extra)))
+    (when extra
+      (format nil "Extra: ~S" extra))))
+
+(defun debugger-condition-lines (condition)
+  (remove nil
+          (list (getf condition :message)
+                (format nil "Type: ~A" (getf condition :type))
+                (debugger-condition-extra-line condition))))
 
 (defun emit-debugger-condition-info-text (result)
   (case (getf result :status)
     (:ok
      (let* ((payload (getf result :result))
-            (condition (getf payload :condition))
-            (lines (remove nil
-                           (list (getf condition :message)
-                                 (format nil "Type: ~A" (getf condition :type))
-                                 (let ((extra (getf condition :extra)))
-                                   (when extra
-                                     (format nil "Extra: ~S" extra)))))))
-       (emit-lines lines)))
+            (condition (getf payload :condition)))
+       (emit-lines (debugger-condition-lines condition))))
     (t
      (emit-text (getf result :message)))))
 

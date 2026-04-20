@@ -108,7 +108,7 @@
       (format stream "  No user-facing commands are implemented in this build yet.~%"))
   (finish-output stream))
 
-(defun print-quickstart (&optional (stream *standard-output*))
+(defun print-quickstart-startup (stream)
   (format stream "spectacl quickstart~%")
   (format stream "Live Common Lisp image CLI. Optimized for shell use and coding agents.~%")
   (format stream "~%")
@@ -125,7 +125,9 @@
   (format stream "    $ spectacl.exe ping~%")
   (format stream "    $ spectacl.exe image-info~%")
   (format stream "    $ spectacl.exe capabilities~%")
-  (format stream "~%")
+  (format stream "~%"))
+
+(defun print-quickstart-inspection (stream)
   (format stream "3. INSPECT BEFORE EDITING~%")
   (format stream "~%")
   (format stream "  Prefer structured queries when you do not yet know what a symbol is:~%")
@@ -144,7 +146,9 @@
   (format stream "    $ spectacl.exe --format json ping~%")
   (format stream "    $ spectacl.exe --format json symbol-info spectacl:main~%")
   (format stream "    $ spectacl.exe --format lisp find-definition spectacl:main~%")
-  (format stream "~%")
+  (format stream "~%"))
+
+(defun print-quickstart-debugging (stream)
   (format stream "4. INSPECT A LIVE DEBUGGER STOP~%")
   (format stream "~%")
   (format stream "  When the image is stopped in the debugger, attach first and reuse the returned session id:~%")
@@ -156,7 +160,9 @@
   (format stream "~%")
   (format stream "    $ spectacl.exe recompile spectacl:main~%")
   (format stream "    $ spectacl.exe recompile-file src/main.lisp~%")
-  (format stream "~%")
+  (format stream "~%"))
+
+(defun print-quickstart-editing (stream)
   (format stream "6. EDIT TOP-LEVEL FORMS SAFELY~%")
   (format stream "~%")
   (format stream "    $ spectacl.exe eval --stdin~%")
@@ -171,6 +177,13 @@
   (format stream "  - Bare names resolve in CL-USER unless --package is set.~%")
   (format stream "  - task run -- --help shows the full command surface through the dev wrapper.~%")
   (format stream "  - --format text is human-oriented; --format lisp/json uses the shared machine envelope.~%")
+  (finish-output stream))
+
+(defun print-quickstart (&optional (stream *standard-output*))
+  (print-quickstart-startup stream)
+  (print-quickstart-inspection stream)
+  (print-quickstart-debugging stream)
+  (print-quickstart-editing stream)
   (finish-output stream))
 
 (defun register-command (name handler &key description machine-readable-p)
@@ -236,67 +249,78 @@
     (t
      (signal-cli-error "Format must be one of: text, lisp, json"))))
 
+(defun make-cli-parse-state ()
+  (list :host +default-host+
+        :port +default-port+
+        :package +default-package+
+        :timeout-ms +default-timeout-ms+
+        :format +default-format+
+        :seen-host nil
+        :seen-port nil
+        :seen-package nil
+        :seen-timeout-ms nil
+        :seen-format nil))
+
+(defun long-option-p (argument)
+  (and (> (length argument) 2)
+       (char= (char argument 0) #\-)
+       (char= (char argument 1) #\-)))
+
+(defun known-global-option-p (argument)
+  (member argument
+          '("--host" "--port" "--package" "--timeout-ms" "--format")
+          :test #'string=))
+
+(defun parse-global-option-value (option value)
+  (cond
+    ((string= option "--port")
+     (parse-port value))
+    ((string= option "--timeout-ms")
+     (parse-timeout-ms value))
+    ((string= option "--format")
+     (parse-format value))
+    (t
+     value)))
+
+(defun parse-global-option (option arguments state)
+  (let ((seen-key (intern (format nil "SEEN-~A"
+                                  (string-upcase (subseq option 2)))
+                          "KEYWORD"))
+        (value-key (intern (string-upcase (subseq option 2)) "KEYWORD")))
+    (duplicate-option-p (getf state seen-key) option)
+    (setf (getf state seen-key) t)
+    (unless arguments
+      (missing-option-value option))
+    (setf (getf state value-key)
+          (parse-global-option-value option (first arguments)))
+    (rest arguments)))
+
+(defun cli-context-from-parse-state (state command arguments)
+  (make-cli-context
+   :host (getf state :host)
+   :port (getf state :port)
+   :package (getf state :package)
+   :timeout-ms (getf state :timeout-ms)
+   :format (getf state :format)
+   :command command
+   :command-arguments arguments))
+
 (defun parse-cli-arguments (arguments)
-  (let ((host +default-host+)
-        (port +default-port+)
-        (package +default-package+)
-        (timeout-ms +default-timeout-ms+)
-        (format +default-format+)
-        (seen-host nil)
-        (seen-port nil)
-        (seen-package nil)
-        (seen-timeout-ms nil)
-        (seen-format nil))
+  (let ((state (make-cli-parse-state)))
     (loop while arguments
           for argument = (pop arguments)
           do (cond
                ((or (string= argument "--help")
                     (string= argument "-h"))
                 (return-from parse-cli-arguments :help))
-               ((string= argument "--host")
-                (duplicate-option-p seen-host "--host")
-                (setf seen-host t)
-                (unless arguments
-                  (missing-option-value "--host"))
-                (setf host (pop arguments)))
-               ((string= argument "--port")
-                (duplicate-option-p seen-port "--port")
-                (setf seen-port t)
-                (unless arguments
-                  (missing-option-value "--port"))
-                (setf port (parse-port (pop arguments))))
-               ((string= argument "--package")
-                (duplicate-option-p seen-package "--package")
-                (setf seen-package t)
-               (unless arguments
-                  (missing-option-value "--package"))
-                (setf package (pop arguments)))
-               ((string= argument "--timeout-ms")
-                (duplicate-option-p seen-timeout-ms "--timeout-ms")
-                (setf seen-timeout-ms t)
-                (unless arguments
-                  (missing-option-value "--timeout-ms"))
-                (setf timeout-ms (parse-timeout-ms (pop arguments))))
-               ((string= argument "--format")
-                (duplicate-option-p seen-format "--format")
-                (setf seen-format t)
-                (unless arguments
-                  (missing-option-value "--format"))
-                (setf format (parse-format (pop arguments))))
-               ((and (> (length argument) 2)
-                     (char= (char argument 0) #\-)
-                     (char= (char argument 1) #\-))
+               ((known-global-option-p argument)
+                (setf arguments
+                      (parse-global-option argument arguments state)))
+               ((long-option-p argument)
                 (signal-cli-error "Unknown option: ~A" argument))
                (t
                 (return-from parse-cli-arguments
-                  (make-cli-context
-                  :host host
-                   :port port
-                   :package package
-                   :timeout-ms timeout-ms
-                   :format format
-                   :command argument
-                   :command-arguments arguments)))))
+                  (cli-context-from-parse-state state argument arguments)))))
     (signal-cli-error "Missing command")))
 
 (defun dispatch-command (context)

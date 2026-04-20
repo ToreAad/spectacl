@@ -97,7 +97,7 @@
               (write-string "\\\"" stream))
              (#\Backspace
               (write-string "\\b" stream))
-             (#\FormFeed
+             (#\Page
               (write-string "\\f" stream))
              (#\Newline
               (write-string "\\n" stream))
