@@ -127,7 +127,8 @@ missing ASDF, missing MOP support, or missing Slynk debugger/xref support.
 - `test.lisp`: FiveAM unit-test entrypoint
 - `tests/`: unit tests
 - `tests/fixtures/risky-live-image/`: ASDF fixture project used by unit and smoke coverage
-- `tools/smoketest.ps1`: live smoke harness
+- `tools/smoketest.ps1`: Windows live smoke harness
+- `tools/smoketest.sh`: Linux live smoke harness
 - `tools/smoketest-client.lisp`: smoke client executed against a live image
 
 ## Prerequisites
@@ -136,17 +137,20 @@ missing ASDF, missing MOP support, or missing Slynk debugger/xref support.
 - Quicklisp
 - Qlot
 - `go-task`
-- PowerShell
+- PowerShell on Windows
+- Bash and `timeout` on Linux
 
-Load the Qlot helper in your current PowerShell session:
+On Windows, load the Qlot helper in your current PowerShell session:
 
 ```powershell
 . .\tools\qlot.ps1
 ```
 
-Then install project-local dependencies:
+On Linux, use the `qlot` command available on `PATH`.
 
-```powershell
+Install project-local dependencies:
+
+```shell
 qlot install
 ```
 
@@ -154,7 +158,7 @@ qlot install
 
 Print the CLI quickstart guide with:
 
-```powershell
+```shell
 task run -- quickstart
 ```
 
@@ -164,9 +168,13 @@ Or through the built executable:
 .\spectacl.exe quickstart
 ```
 
+```shell
+./spectacl quickstart
+```
+
 Start the development image with:
 
-```powershell
+```shell
 task dev
 ```
 
@@ -175,13 +183,13 @@ server on `localhost:4005`, and keeps the image alive.
 
 Run the CLI wrapper with:
 
-```powershell
+```shell
 task run -- --help
 ```
 
 That now expands to:
 
-```powershell
+```shell
 qlot exec sbcl --load run.lisp --end-toplevel-options --help
 ```
 
@@ -190,13 +198,13 @@ arguments through to `spectacl:main`.
 
 For direct CLI execution without Task, use the same marker:
 
-```powershell
+```shell
 qlot exec sbcl --load run.lisp --end-toplevel-options signature spectacl:main
 ```
 
 Useful first checks against a live image:
 
-```powershell
+```shell
 qlot exec sbcl --load run.lisp --end-toplevel-options ping
 qlot exec sbcl --load run.lisp --end-toplevel-options image-info
 qlot exec sbcl --load run.lisp --end-toplevel-options capabilities
@@ -210,13 +218,13 @@ qlot exec sbcl --load run.lisp --end-toplevel-options slots "(make-instance 'my-
 
 Build the standalone executable with:
 
-```powershell
+```shell
 task build
 ```
 
 Run the unit suite with:
 
-```powershell
+```shell
 task test
 ```
 
@@ -230,7 +238,7 @@ load failures, and transport failures.
 
 Run the live smoke test against a temporary local Slynk server with:
 
-```powershell
+```shell
 task smoketest
 ```
 
@@ -240,7 +248,7 @@ covers `ping`, `image-info`, `capabilities`, `system-files`, `symbol-info`,
 `find-variable-refs`, `eval`, `signature`, `find-definition`,
 `recompile-file`, `recompile`, and `replace-symbol` including stdin-based
 replacement and rollback-on-compile-failure. If port `4005` is already occupied,
-`tools/smoketest.ps1` will stop rather than reusing the existing listener.
+the smoke harness will stop rather than reusing the existing listener.
 
 Debugger and low-level transport coverage is intentionally split. Deterministic
 debugger states such as no active debugger, missing sessions, frame source
@@ -263,4 +271,16 @@ Example:
 
 ```powershell
 .\spectacl.exe --package spectacl signature main
+```
+
+On Linux, `task build` generates:
+
+```text
+spectacl
+```
+
+Example:
+
+```shell
+./spectacl --package spectacl signature main
 ```

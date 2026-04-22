@@ -1,5 +1,6 @@
 .qlot
 qlfile.lock
-spectacl.exe
+/spectacl
+/spectacl.exe
 .ergo/lock
 *.fasl

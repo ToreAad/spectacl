@@ -3,30 +3,48 @@ version: "3"
 tasks:
   dev:
     desc: Run the development entrypoint with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load dev.lisp"'
+        platforms: [windows]
+      - cmd: 'qlot install'
+        platforms: [linux]
+      - cmd: 'qlot exec sbcl --load dev.lisp'
+        platforms: [linux]
 
   run:
     desc: Run the application entrypoint with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load run.lisp --end-toplevel-options {{.CLI_ARGS}}"'
+        platforms: [windows]
+      - cmd: 'qlot install'
+        platforms: [linux]
+      - cmd: 'qlot exec sbcl --load run.lisp --end-toplevel-options {{.CLI_ARGS}}'
+        platforms: [linux]
 
   build:
     desc: Build the standalone executable with qlot
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --load build.lisp"'
+        platforms: [windows]
+      - cmd: 'qlot install'
+        platforms: [linux]
+      - cmd: 'qlot exec sbcl --load build.lisp'
+        platforms: [linux]
 
   test:
     desc: Run FiveAM unit tests
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command ". .\tools\qlot.ps1; qlot exec sbcl --script test.lisp"'
+        platforms: [windows]
+      - cmd: 'qlot install'
+        platforms: [linux]
+      - cmd: 'qlot exec sbcl --script test.lisp'
+        platforms: [linux]
 
   smoketest:
     desc: Run a live smoke test against a temporary local Slynk server
-    platforms: [windows]
     cmds:
       - cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "& .\tools\smoketest.ps1"'
+        platforms: [windows]
+      - cmd: 'bash ./tools/smoketest.sh'
+        platforms: [linux]
