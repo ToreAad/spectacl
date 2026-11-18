@@ -58,13 +58,21 @@
                                        (start 0)
                                        end
                                        preserve-whitespace)
+  ;; Slynk responses can mention symbols from packages this CLI doesn't
+  ;; have, e.g. CFFI-FEATURES:UNIX in *features* (connection info and
+  ;; :new-features frames). Read those into the current package instead of
+  ;; failing the whole response.
   (let ((*read-eval* nil))
-    (read-from-string string
-                      eof-error-p
-                      eof-value
-                      :start start
-                      :end end
-                      :preserve-whitespace preserve-whitespace)))
+    (handler-bind ((sb-int:simple-reader-package-error
+                     (lambda (condition)
+                       (let ((restart (find-restart 'continue condition)))
+                         (when restart (invoke-restart restart))))))
+      (read-from-string string
+                        eof-error-p
+                        eof-value
+                        :start start
+                        :end end
+                        :preserve-whitespace preserve-whitespace))))
 
 (defun maybe-append-field (plist key value &key include-nil)
   (if (or include-nil value)

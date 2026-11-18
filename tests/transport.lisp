@@ -56,6 +56,21 @@
     (is-false output)
     (is-false value)))
 
+(test parse-return-frame-tolerates-unknown-packages
+  ;; Slynk sends *features*, which can hold symbols from packages this CLI
+  ;; lacks (e.g. CFFI-FEATURES:UNIX once CFFI is loaded in the image).
+  (multiple-value-bind (status output value)
+      (spectacl::parse-return-frame
+       "(:new-features (:sbcl cffi-features:unix no-such-package::thing))")
+    (is-false status)
+    (is-false output)
+    (is-false value)))
+
+(test safe-read-from-string-tolerates-unknown-packages
+  (let ((form (spectacl::safe-read-from-string "(:a cffi-features:unix)")))
+    (is (eq :a (first form)))
+    (is (string= "UNIX" (symbol-name (second form))))))
+
 (test parse-return-frame-malformed-return-signals-protocol-parse-failed
   (let ((condition
           (capture-transport-error
