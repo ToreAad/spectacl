@@ -60,7 +60,10 @@
                           (list :pathname path-string
                                 :character-offset (1- offset)
                                 :form-path '(1)))))
-    (is (char= #\: (char path-string 1)))
+    ;; Only Windows namestrings have a drive letter; the parsing below must
+    ;; work for both kinds.
+    (when (uiop:os-windows-p)
+      (is (char= #\: (char path-string 1))))
     (is (string= path-string (getf location :file)))
     (is (= offset (getf location :offset)))
     (is (= 5 (getf location :line)))

@@ -4,3 +4,5 @@ qlfile.lock
 /spectacl.exe
 .ergo/lock
 *.fasl
+/result
+/result-*

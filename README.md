@@ -154,6 +154,24 @@ Install project-local dependencies:
 qlot install
 ```
 
+## Nix
+
+On Linux and macOS, Nix replaces Quicklisp, Qlot and the PowerShell helpers:
+dependencies come from nixpkgs.
+
+```shell
+nix build                 # ./result/bin/spectacl
+nix run . -- --help       # run without installing
+nix develop               # sbcl with fiveam and slynk, plus go-task
+nix flake check           # builds the executable and runs the unit tests
+nix run .#smoketest       # live smoke test against dev.lisp on port 4005
+```
+
+Inside `nix develop`, the Lisp entry points work without Qlot:
+`sbcl --load dev.lisp`, `sbcl --load test.lisp`, `sbcl --load build.lisp`.
+
+Other flakes can use `packages.<system>.default` or `overlays.default`.
+
 ## Development Workflow
 
 Print the CLI quickstart guide with:
