@@ -1,0 +1,37 @@
+#+TITLE: 003 Implement structured introspection and discovery commands
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Implement spectacl CLI from design.md
+:DEPENDS: 002
+:ERGO_ID: YVF7JY
+:CREATED: 2026-04-08
+:END:
+
+* Goal
+Add the structured agent-facing inspection commands that describe symbols, packages, classes, methods, and global-variable references.
+
+* Scope
+- Add =symbol-info=, =list-package-symbols=, =methods=, =class-info=, =macroexpand=, =find-variable-refs=, =list-packages=, and =loaded-systems=
+- Return stable property-list-based output for the structured commands
+- Apply conservative print settings so values stay parseable and bounded
+- Preserve the explicit boundary that lexical locals and frame inspection are out of scope
+
+* Acceptance criteria
+- Structured introspection commands emit the documented property-list shapes or pretty-printed expansion output
+- Value rendering avoids unbounded object dumps while still surfacing useful summaries
+- Discovery commands make package and ASDF visibility inspectable from the running image
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: src/main.lisp
+
+* Open questions
+- Assume =find-variable-refs= may rely on the best xref support available in the live image and should document any backend gaps discovered during implementation.
+
+* Results
+- Added structured introspection commands with tests and docs.
+  - Path: =src/structured.lisp=
+  - Commit: =e804e728853f10e003b3f2d561a8d93830666303=

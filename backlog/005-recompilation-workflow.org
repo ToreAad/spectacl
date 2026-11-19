@@ -1,0 +1,40 @@
+#+TITLE: 005 Implement recompilation workflow and align developer docs
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Implement spectacl CLI from design.md
+:DEPENDS: 002
+:ERGO_ID: ESJ2QG
+:CREATED: 2026-04-08
+:END:
+
+* Goal
+Support targeted recompilation and leave the repository documentation consistent with the implemented CLI.
+
+* Scope
+- Implement =recompile= using =slynk:compile-string-for-emacs= with source location preservation
+- Implement =recompile-file= with whole-file compile and load behavior
+- Ensure build and entrypoint wiring still work for the growing CLI
+- Update =README.md= and any relevant developer docs to reflect the actual command surface and verification flow
+
+* Acceptance criteria
+- =recompile= recompiles a single top-level form while preserving source-location fidelity as described in the design
+- =recompile-file= recompiles and loads an entire file through the CLI
+- Repository docs describe the real development and runtime workflow after the feature set lands
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: src/main.lisp
+- Related code: README.md
+- Related code: build.lisp
+- Related code: dev.lisp
+
+* Open questions
+- Assume manual verification against a live local Slynk image is acceptable until a dedicated automated test harness exists.
+
+* Results
+- Fixed live recompile source metadata, added regression tests, and verified test/smoke/run/build.
+  - Path: =src/recompile.lisp=
+  - Commit: =46377a25f4fb4b2d9e4b5a201eba1c12aca25987=

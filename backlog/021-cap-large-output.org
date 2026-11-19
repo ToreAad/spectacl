@@ -1,0 +1,26 @@
+#+TITLE: 021 Cap and summarize large command output
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS:
+:ERGO_ID: H2IILA
+:CREATED: 2026-11-19
+:END:
+
+* Goal
+Keep a single command from flooding an agent's context.
+
+* Scope
+- Apply a default limit to the printed output and value text that =eval= (and other commands that relay output) return, e.g. 200 lines or 20k characters, with a clear "… N lines cut (use --max-output to see more)" note
+- Add =--max-output <n|all>=; keep the head and tail when cutting
+- Report output (what the form printed) and the returned value separately, so a long compile log can't hide the result (coordinate with the structured eval output task)
+
+* Acceptance criteria
+- =spectacl eval= of a form that prints 10k lines returns a short, clearly cut text plus the value; =--max-output all= returns everything
+- Defaults and the flag are documented and tested
+
+* Evidence
+- In green-stuff, the first =spectacl eval '(green-stuff:reload)'= returned a "; compiling file …" line for every source file before the value. That all goes into an agent's context on every reload.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

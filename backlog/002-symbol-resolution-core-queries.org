@@ -1,0 +1,38 @@
+#+TITLE: 002 Implement symbol resolution and core query commands
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Implement spectacl CLI from design.md
+:DEPENDS: 001
+:ERGO_ID: IYCM2E
+:CREATED: 2026-04-08
+:END:
+
+* Goal
+Implement the baseline query surface that agents will use to inspect a running image and local source files.
+
+* Scope
+- Implement image-side symbol resolution for qualified and unqualified symbols
+- Add =signature=, =doc=, =describe=, =apropos=, =find-definition=, =find-refs=, and =eval=
+- Add =list-symbols= for top-level form discovery in unloaded source files
+- Keep command outputs aligned with the documented text formats
+
+* Acceptance criteria
+- Each core query command is reachable from the CLI and uses the shared transport layer
+- Symbol lookup respects =--package= for bare symbols and package-qualified arguments for explicit symbols
+- =list-symbols= reports kind, name, and offset for supported top-level forms in a source file
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: src/main.lisp
+- Related code: src/package.lisp
+
+* Open questions
+- Assume the first pass targets the command set currently documented in =design.md=, without adding debugger commands.
+
+* Results
+- Added symbol resolution plus the core query and source-discovery CLI commands
+  - Path: =src/query.lisp=
+  - Commit: =d67cd563c39167db6a5413dd5eb3af8eb8f0bad2=

@@ -1,0 +1,41 @@
+#+TITLE: 007 Harden edit commands with preview, validation, and transactional writes
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve spectacl as an agent-safe live Lisp workbench
+:DEPENDS: 006
+:ERGO_ID: LBFWFV
+:CREATED: 2026-04-17
+:END:
+
+* Goal
+Make symbol-level edits safer for both agents and humans by adding previewable, validated, and rollback-aware edit flows.
+
+* Scope
+- Add edit preview options such as =--dry-run= and =--diff=
+- Validate replacement forms before writing, including symbol-preserving checks where appropriate
+- Switch local file mutation to atomic write patterns with optional backup or rollback behavior
+- Ensure =replace-symbol=, =insert-before=, and =insert-after= report edit success and recompile failure separately and clearly
+
+* Acceptance criteria
+- Users can preview edit effects without writing files
+- Invalid or obviously mismatched replacement forms are rejected before mutating the target file
+- Edit writes avoid partial-file corruption through atomic or equivalent safe write mechanics
+- Compile-after-edit behavior is explicit and test-covered for both keep-edited and rollback-oriented flows
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: spectacl-improvements.md
+- Related code: src/edit.lisp
+- Related code: src/source.lisp
+- Related code: tests/edit.lisp
+
+* Open questions
+- Should rollback-on-compile-failure be opt-in, opt-out, or unsupported initially?
+- How strict should symbol-preserving validation be for macros, methods, and multi-form helper files?
+
+* Results
+- Added preview, validation, atomic writes, opt-in rollback, and tests for edit commands
+  - Path: =src/edit.lisp=
+  - Commit: =9ecf4e81d49a1f36dbf4ebc6c8fc73488f60720d=

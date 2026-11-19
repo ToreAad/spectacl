@@ -1,0 +1,41 @@
+#+TITLE: 009 Add image identity and discovery commands
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve spectacl as an agent-safe live Lisp workbench
+:DEPENDS: 006
+:ERGO_ID: RCUIC3
+:CREATED: 2026-04-17
+:END:
+
+* Goal
+Make it easier to verify what live image =spectacl= is connected to and to discover the surrounding package, system, and file context before editing.
+
+* Scope
+- Add lightweight image identity and capability commands such as =ping=, =image-info=, =capabilities=, or equivalent
+- Expand discovery beyond single-symbol queries with commands for package, system, and file-level exploration
+- Ensure discovery output follows the shared structured result contract
+- Document how capability detection and graceful degradation work against different backends or image states
+
+* Acceptance criteria
+- A caller can verify target image identity and basic capabilities without using =eval=
+- Discovery commands help agents move from symbol-level inspection to subsystem-level understanding
+- New command outputs are structured and stable enough for downstream tooling
+- README or quickstart guidance reflects the new discovery surface
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: spectacl-improvements.md
+- Related code: src/query.lisp
+- Related code: src/structured.lisp
+- Related code: README.md
+
+* Open questions
+- Which discovery commands belong in the first pass versus a later expansion?
+- Should capability reporting reflect only transport support, or also image-side helper availability?
+
+* Results
+- Added image identity, capability probing, and file/system discovery commands with docs and tests
+  - Path: =src/structured.lisp=
+  - Commit: =9ecf4e81d49a1f36dbf4ebc6c8fc73488f60720d=

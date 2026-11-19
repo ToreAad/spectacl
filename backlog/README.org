@@ -1,0 +1,108 @@
+#+TITLE: spectacl backlog
+
+One file per item, numbered in the order the items were created. Each item
+has a =STATUS= of =TODO=, =DOING= or =DONE=, its epic, its dependencies
+(item numbers), and its goal, scope and acceptance criteria. Finished items
+list their results: what was done, the main file and the commit.
+
+Epics are the headings below, each with its context and an index of its
+items. An epic's status follows from its items.
+
+* Implement spectacl CLI from design.md
+:PROPERTIES:
+:STATUS: DONE
+:ERGO_ID: V5OTKE
+:CREATED: 2026-04-08
+:END:
+
+** Context
+- Implement the =spectacl= CLI described in =design.md= on top of the current Common Lisp scaffold.
+- Keep the work aligned with SBCL, Slynk/Swank, and the documented default connection target =localhost:4005=.
+
+** References
+- Design doc: design.md
+- Current code: src/package.lisp
+- Current code: src/main.lisp
+
+** Planning notes
+- Assumption: SBCL-specific implementation is acceptable for the first pass, matching the design.
+- Assumption: debugger or frame-local inspection remains out of scope unless the design is expanded again.
+
+** Items
+| #   | Item                                                      | Status |
+|-----+-----------------------------------------------------------+--------|
+| 001 | [[file:001-cli-foundation-slynk-transport.org][Build CLI foundation and Slynk transport]]                  | DONE   |
+| 002 | [[file:002-symbol-resolution-core-queries.org][Implement symbol resolution and core query commands]]       | DONE   |
+| 003 | [[file:003-structured-introspection.org][Implement structured introspection and discovery commands]] | DONE   |
+| 004 | [[file:004-source-editing-commands.org][Implement local source editing commands]]                   | DONE   |
+| 005 | [[file:005-recompilation-workflow.org][Implement recompilation workflow and align developer docs]] | DONE   |
+
+* Improve spectacl as an agent-safe live Lisp workbench
+:PROPERTIES:
+:STATUS: DONE
+:ERGO_ID: 2YGEKU
+:CREATED: 2026-04-17
+:END:
+
+** Context
+Turn the recommendations in =spectacl-improvements.md= into a practical roadmap for making =spectacl= safer and more capable for agents and human users debugging and modifying live Common Lisp images.
+
+Priority is given to deterministic machine-readable output, safer edit and recompile workflows, debugger visibility, and stronger verification around failure-heavy paths.
+
+** References
+- Design doc: spectacl-improvements.md
+- Current command surface: README.md
+- Core design: design.md
+
+** Planning notes
+- This first-pass plan assumes current text-oriented commands remain supported while structured output is added incrementally.
+- The plan assumes =--format= and explicit status/result typing become shared foundations before larger command-surface expansion.
+- Debugger and runtime inspection tasks should degrade gracefully when the connected backend lacks a capability instead of failing opaquely.
+
+** Items
+| #   | Item                                                                    | Status |
+|-----+-------------------------------------------------------------------------+--------|
+| 006 | [[file:006-structured-output-contracts.org][Define structured output, status, and source-location contracts]]         | DONE   |
+| 007 | [[file:007-harden-edit-commands.org][Harden edit commands with preview, validation, and transactional writes]] | DONE   |
+| 008 | [[file:008-compiler-diagnostics-transport-failures.org][Improve compiler diagnostics and transport failure handling]]             | DONE   |
+| 009 | [[file:009-image-identity-discovery.org][Add image identity and discovery commands]]                               | DONE   |
+| 010 | [[file:010-debugger-inspection-basics.org][Implement debugger inspection basics]]                                    | DONE   |
+| 011 | [[file:011-runtime-introspection-workflows.org][Expand runtime introspection and agent workflow commands]]                | DONE   |
+| 012 | [[file:012-fixture-backed-verification.org][Build fixture-backed verification for risky live-image workflows]]        | DONE   |
+
+* Harden spectacl for agents driving a live image
+:PROPERTIES:
+:STATUS: TODO
+:ERGO_ID: LXMFRG
+:CREATED: 2026-11-18
+:END:
+
+** Context
+- In green-stuff (a team web service that a headless Claude Code agent reshapes while it runs), the agent drives a live SBCL image only through spectacl. This epic collects what that first real use showed.
+- In the first real agent run the agent used only =eval=, twice per change: =(green-stuff:reload)= and rendering the new feature inside the image to check it. To understand code it used grep and file reads, not find-definition or who-calls. Nobody used replace-symbol: there, editing the file and reloading takes 0.4s and keeps file and image consistent.
+- Against an image that loads CFFI (via sqlite and dexador), =ping= always failed and =eval= failed whenever =*features*= changed mid-call ("Package CFFI-FEATURES does not exist"). Fixed in 47e7788, but no smoke test would have caught it.
+- =eval= has no structured output (=--format json= returns status unsupported), so scripts parse REPL text.
+- Claude Code's permission checker refuses Bash commands containing =$VARIABLES=, so the agent cannot use =--port $SLYNK_PORT=; ports have to be written into its prompt literally.
+- Allowlisting =spectacl= in an agent's permissions grants arbitrary code execution through =eval=.
+
+** References
+- Agent-facing improvement ideas: spectacl-improvements.md
+- Command surface: README.md
+- Transport and parsing: src/transport.lisp, src/cli.lisp
+
+** Planning notes
+- Priorities: make eval scriptable, make the agent's target configurable without command-line variables, and get the smoke test green and running on Linux, before growing the command surface further.
+- The usage-measurement task should inform whether the other commands get more investment.
+
+** Items
+| #   | Item                                                     | Status |
+|-----+----------------------------------------------------------+--------|
+| 013 | [[file:013-structured-eval-output.org][Support structured output for eval]]                       | TODO   |
+| 014 | [[file:014-host-port-from-environment.org][Read host and port defaults from the environment]]         | TODO   |
+| 015 | [[file:015-smoke-test-system-files.org][Reconcile the smoke test with system-files]]               | TODO   |
+| 016 | [[file:016-smoke-test-foreign-features.org][Smoke-test images with foreign-package features]]          | TODO   |
+| 017 | [[file:017-read-only-mode.org][Offer a read-only mode without eval and edits]]            | TODO   |
+| 018 | [[file:018-measure-command-usage.org][Measure command usage before growing the command surface]] | TODO   |
+| 019 | [[file:019-fail-fast-on-debugger.org][Fail fast when the image enters the debugger]]             | TODO   |
+| 020 | [[file:020-source-of-function-value.org][Find the source of a function value]]                      | TODO   |
+| 021 | [[file:021-cap-large-output.org][Cap and summarize large command output]]                   | TODO   |

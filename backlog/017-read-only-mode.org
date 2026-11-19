@@ -1,0 +1,27 @@
+#+TITLE: 017 Offer a read-only mode without eval and edits
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS:
+:ERGO_ID: AHRJJP
+:CREATED: 2026-11-18
+:END:
+
+* Goal
+Let a user give an agent introspection of a live image without handing it arbitrary code execution through spectacl.
+
+* Scope
+- Add =--read-only= and an equivalent =SPECTACL_READ_ONLY=1=
+- In read-only mode, refuse =eval=, every edit command, and recompile commands with a distinct status (e.g. =refused=) and a non-zero exit
+- Decide and document the status of =macroexpand= (it runs macro functions, so it is code execution too) and of any query command whose generated form evaluates user input
+- Document clearly that this guards against agent and operator mistakes. It is not a security boundary against anyone who can reach the Slynk port directly
+
+* Acceptance criteria
+- Refused commands are covered by unit tests, and the set of allowed commands is listed in README
+- Allowed query commands still work in read-only mode
+
+* Evidence
+- In green-stuff, allowlisting =spectacl= means the agent can run any code in the image, so its permission deny-list (curl, web fetch) is advisory and network egress rules carry the real weight. Often the agent only needs to inspect code, not run it.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

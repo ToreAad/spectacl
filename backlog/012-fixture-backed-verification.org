@@ -1,0 +1,41 @@
+#+TITLE: 012 Build fixture-backed verification for risky live-image workflows
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve spectacl as an agent-safe live Lisp workbench
+:DEPENDS: 007 008 009 010 011
+:ERGO_ID: NHJP62
+:CREATED: 2026-04-17
+:END:
+
+* Goal
+Increase confidence in =spectacl= by adding fixture projects and smoke coverage that exercise the failure-heavy and Lisp-specific cases most likely to break agent workflows.
+
+* Scope
+- Add or extend fixture code that covers macros, generic functions, special variables, classes, and multi-file ASDF/package setups
+- Expand smoke and unit coverage around failed edits, failed recompiles, missing symbols, missing source, transport failures, and Windows path handling
+- Use the fixtures to validate new structured outputs and debugger/runtime flows where practical
+- Keep verification integrated with normal task workflows rather than as a one-off manual checklist
+
+* Acceptance criteria
+- The repo contains reusable fixture coverage for realistic Common Lisp patterns relevant to =spectacl=
+- Failure-heavy paths called out in =spectacl-improvements.md= are exercised by tests or smoke harnesses
+- New structured output contracts are verified in automated checks where feasible
+- Verification guidance in repo docs reflects any new smoke or test entrypoints
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: spectacl-improvements.md
+- Related code: tests/
+- Related code: tools/smoketest.ps1
+- Related code: tools/smoketest-client.lisp
+
+* Open questions
+- Should fixture projects live under =tests/fixtures=, another top-level path, or be generated dynamically at test time?
+- Which debugger and transport failure modes are practical to automate versus document as manual smoke scenarios?
+
+* Results
+- Added fixture project, unit envelope coverage, smoke checks, and README verification notes.
+  - Path: =tests/fixtures/risky-live-image/risky-live-image.asd=
+  - Commit: =81a67edc4d978765cbf438aa1a0d68e41753017e=

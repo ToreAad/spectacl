@@ -1,0 +1,26 @@
+#+TITLE: 018 Measure command usage before growing the command surface
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS:
+:ERGO_ID: CFQR6C
+:CREATED: 2026-11-18
+:END:
+
+* Goal
+Base the roadmap on which commands agents and people actually use.
+
+* Scope
+- Add an opt-in usage log: when =SPECTACL_USAGE_LOG=path= is set, append one line per invocation (timestamp, command, status, duration)
+- Add a short agent-oriented section to =quickstart= that shows when to use describe, find-definition, who-calls and the other introspection commands instead of reading files. That tests whether agents use them once they know about them
+- After a few weeks of data (green-stuff's transcript also records every agent tool call), write a short review in spectacl-improvements.md: which commands to promote, keep, or mark experimental
+
+* Acceptance criteria
+- The usage log is implemented, documented, and tested (including that nothing is written when the variable is unset)
+- The review is written once enough usage has been collected
+
+* Evidence
+- In green-stuff's first real agent run, only =eval= was used. Structural editing (replace-symbol and friends) had no use there, because editing the file and reloading takes 0.4s.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

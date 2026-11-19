@@ -1,0 +1,37 @@
+#+TITLE: 006 Define structured output, status, and source-location contracts
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve spectacl as an agent-safe live Lisp workbench
+:DEPENDS:
+:ERGO_ID: MODR37
+:CREATED: 2026-04-17
+:END:
+
+* Goal
+Establish the shared response model that makes =spectacl= predictable for both shell users and coding agents.
+
+* Scope
+- Design and implement a first-class output mode contract such as =--format text|lisp|json=
+- Introduce explicit result typing for success, unresolved symbols, missing source, unsupported capabilities, and transport or compile failures
+- Normalize richer source-location payloads so commands can return file, offset, and line-oriented metadata consistently
+- Apply the contract to the highest-value existing commands rather than inventing one-off formats per command
+
+* Acceptance criteria
+- A documented shared result contract exists and is implemented in the CLI
+- Core query/edit/recompile paths can emit structured results without relying on prose parsing
+- Source locations expose richer metadata than a flat =file:offset= string where the backend can provide it
+- Existing human-readable behavior remains usable for shell-first workflows
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: spectacl-improvements.md
+- Related code: src/cli.lisp
+- Related code: src/query.lisp
+- Related code: src/structured.lisp
+- Related code: src/recompile.lisp
+
+* Open questions
+- Should =json= support land for every existing command in one pass, or for a priority subset first?
+- Which commands, if any, should keep legacy stdout text as the default long-term?

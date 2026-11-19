@@ -1,0 +1,27 @@
+#+TITLE: 020 Find the source of a function value
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS:
+:ERGO_ID: VKJ7VR
+:CREATED: 2026-11-19
+:END:
+
+* Goal
+Jump to the code behind a function that has no name: handlers, renderers and closures kept in tables.
+
+* Scope
+- Add =find-source <form>=: evaluate FORM in the image; if the value is a function (named, anonymous or a closure), report its source file and line, as =find-definition= does
+- Use SBCL's recorded debug source for the function (e.g. via sb-introspect), and report =no-source= cleanly when there is none (REPL-typed code)
+- Support =--format json= with the same source-location shape as =find-definition=
+
+* Acceptance criteria
+- For a lambda stored in a hash table, =find-source '(gethash "x" *table*)'= returns its file and line
+- A non-function value or a function without source gives a distinct status, not an error
+- Covered by unit tests and the smoke test
+
+* Evidence
+- In green-stuff, routes, message handlers and tab renderers are lambdas stored in tables (=define-route=, =define-message=, =define-tab=). =find-definition= can't reach them, so finding "what handles POST /tab/kanban/add?" means grepping. Any project that registers handlers in tables has the same blind spot.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

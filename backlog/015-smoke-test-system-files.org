@@ -1,0 +1,26 @@
+#+TITLE: 015 Reconcile the smoke test with system-files
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS:
+:ERGO_ID: G64RVH
+:CREATED: 2026-11-18
+:END:
+
+* Goal
+The live smoke test passes against the current code and runs automatically.
+
+* Scope
+- The smoke test expects =system-files spectacl= and =system-files risky-live-image= to list the =.asd= file. The implementation only lists component files (a system's own component pathname is its directory). Decide which behavior is intended and fix the other side
+- Update the unit tests and README to match
+- Then add the smoke test to =nix flake check= (it already runs as =nix run .#smoketest=)
+
+* Acceptance criteria
+- =nix run .#smoketest= passes on Linux
+- =nix flake check= runs the smoke test
+
+* Open questions
+- Should =system-files= include the system definition file (via =asdf:system-source-file=)? Recommendation: yes. An agent editing a system usually needs its =.asd=, for example to add a new file to it.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

@@ -1,0 +1,38 @@
+#+TITLE: 001 Build CLI foundation and Slynk transport
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Implement spectacl CLI from design.md
+:DEPENDS:
+:ERGO_ID: H357MQ
+:CREATED: 2026-04-08
+:END:
+
+* Goal
+Create the shared CLI and transport layer that every =spectacl= command will use.
+
+* Scope
+- Parse global flags such as =--host=, =--port=, and =--package=
+- Add command dispatch and common usage and error output
+- Implement TCP connection handling, length-prefixed message I/O, and =:return (:ok ...)= response parsing
+- Centralize connection and symbol-not-found error handling
+
+* Acceptance criteria
+- =spectacl= accepts the documented global flags and routes commands through one shared entrypoint
+- The client connects to =localhost:4005= by default and supports non-default host and port overrides
+- Connection failures and unparseable responses follow the design's stderr and stdout behavior
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: src/main.lisp
+- Related code: src/package.lisp
+
+* Open questions
+- Assume the first implementation is SBCL-only and uses =sb-bsd-sockets= as described in the design.
+
+* Results
+- Added CLI parsing, executable argv handling, and Slynk transport foundation
+  - Path: =src/cli.lisp=
+  - Commit: =00ad02751234fd3c1cc864dab491af35e1a3b2ba=

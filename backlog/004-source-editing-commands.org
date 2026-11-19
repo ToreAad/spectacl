@@ -1,0 +1,37 @@
+#+TITLE: 004 Implement local source editing commands
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Implement spectacl CLI from design.md
+:DEPENDS: 002
+:ERGO_ID: FQRALC
+:CREATED: 2026-04-08
+:END:
+
+* Goal
+Implement structured source editing against top-level Common Lisp forms on the local filesystem.
+
+* Scope
+- Add form-boundary detection from =find-definition= offsets
+- Implement =replace-symbol=, =insert-after=, and =insert-before=
+- Keep edits local to the CLI process rather than writing through the Lisp image
+- Handle strings and parenthesis depth robustly when scanning forms
+
+* Acceptance criteria
+- Editing commands locate the correct top-level form from a resolved source offset
+- Replacements and insertions preserve surrounding file content and expected blank-line separation
+- Failures such as missing source locations are reported consistently with the design
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: design.md
+- Related code: src/main.lisp
+
+* Open questions
+- Assume the first implementation targets source files that use standard reader syntax and does not attempt full reader-macro awareness beyond string handling.
+
+* Results
+- Added local edit commands with source scanning, optional recompilation, tests, and docs.
+  - Path: =src/edit.lisp=
+  - Commit: =dbdadac03b361977941065942676d4d895e2076f=

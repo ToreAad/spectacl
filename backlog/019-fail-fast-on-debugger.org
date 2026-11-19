@@ -1,0 +1,27 @@
+#+TITLE: 019 Fail fast when the image enters the debugger
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS:
+:ERGO_ID: MOGZZD
+:CREATED: 2026-11-19
+:END:
+
+* Goal
+A command that makes the image enter the debugger fails fast with a useful error, instead of waiting forever.
+
+* Scope
+- When Slynk answers with a =:debug= event (the evaluated code signalled an unhandled error), report the condition and its restarts with a distinct status (e.g. =debugger=) and a non-zero exit
+- Then leave the debugger: invoke the abort restart for that thread so the image is not left with a waiting debugger
+- Apply a default timeout (for example 5 minutes, overridable) so no command can hang forever
+
+* Acceptance criteria
+- =spectacl eval '(error "boom")'= returns within a second with the condition text and a non-zero exit, and the image has no lingering debugger level afterwards
+- =--format json= reports the condition in the envelope
+- Covered by the live smoke test
+
+* Evidence
+- In green-stuff, =spectacl eval '(green-stuff:reload)'= after a defstruct gained a slot made SBCL ask (in the debugger) whether to use the new definition. spectacl waited for minutes, and so would an agent. green-stuff now accepts that restart itself, but any other unhandled error during an eval would still hang the caller.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

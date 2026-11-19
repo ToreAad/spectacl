@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-`spectacl` is a small Common Lisp scaffold targeting SBCL. Keep source in `src/`: `src/package.lisp` defines the package and exports, and `src/main.lisp` holds application entrypoints. `spectacl.asd` declares the ASDF system in serial load order. `dev.lisp` is the development entrypoint, `build.lisp` builds the executable, `Taskfile.yml` wraps common commands, and `design.md` is the implementation spec. PowerShell helper scripts live in `tools/`.
+`spectacl` is a small Common Lisp scaffold targeting SBCL. Keep source in `src/`: `src/package.lisp` defines the package and exports, and `src/main.lisp` holds application entrypoints. `spectacl.asd` declares the ASDF system in serial load order. `dev.lisp` is the development entrypoint, `build.lisp` builds the executable, `Taskfile.yml` wraps common commands, and `design.md` is the implementation spec. PowerShell helper scripts live in `tools/`. Planned work lives in `backlog/`: one org file per item, indexed by epic in `backlog/README.org`.
 
 ## Build, Test, and Development Commands
 

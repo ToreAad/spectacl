@@ -1,0 +1,28 @@
+#+TITLE: 013 Support structured output for eval
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS:
+:ERGO_ID: MTR7UZ
+:CREATED: 2026-11-18
+:END:
+
+* Goal
+Scripts and agents get =eval= results without parsing REPL-style text.
+
+* Scope
+- Implement =--format json= and =--format lisp= for =eval= using the shared envelope
+- Return each value printed readably (multiple values as a list), plus anything the form wrote to standard output, as separate fields
+- On error, return a non-ok status (e.g. =eval-error=) with the condition type and message
+- Keep the text format unchanged
+
+* Acceptance criteria
+- =spectacl --format json eval '(+ 1 2)'= returns ={"ok":true,"command":"eval","status":"ok","result":{"values":["3"],"output":""}}= or an equivalent documented shape
+- Multiple values, printed output, and signalled conditions are covered by unit tests
+- README documents the eval envelope
+
+* Evidence
+- green-stuff's =green-stuff-ctl invite= wanted JSON from =eval= and got ={"ok":false,"status":"unsupported","reason":"command-not-covered"}=, so it falls back to text output.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

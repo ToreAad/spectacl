@@ -1,0 +1,41 @@
+#+TITLE: 010 Implement debugger inspection basics
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve spectacl as an agent-safe live Lisp workbench
+:DEPENDS: 006 008
+:ERGO_ID: EKTZQX
+:CREATED: 2026-04-17
+:END:
+
+* Goal
+Add the first debugger-aware command set so =spectacl= can help agents and users recover from live-image failures instead of only inspecting definitions.
+
+* Scope
+- Add shell-friendly debugger commands such as =backtrace=, =frame-locals=, =frame-source=, =restarts=, and =condition-info=
+- Support safe restart discovery and, where appropriate, controlled restart invocation
+- Define behavior when no debugger context is active
+- Keep output structured enough for agents while still readable for humans
+
+* Acceptance criteria
+- A stopped or failing image can expose a usable backtrace and frame-local summary through =spectacl=
+- Restart information is discoverable without dropping to raw =eval=
+- Commands fail gracefully and explicitly when no debugger session is present
+- Tests or smoke coverage exercise both active-debugger and no-debugger paths where practical
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: spectacl-improvements.md
+- Related code: src/query.lisp
+- Related code: src/structured.lisp
+- Related code: src/transport.lisp
+
+* Open questions
+- What debugger state model is actually available through the current Slynk/Swank integration?
+- Should restart invocation be included in the first pass or deferred until inspection-only commands are stable?
+
+* Results
+- Add debugger attach snapshots and inspection commands
+  - Path: =src/query.lisp=
+  - Commit: =169eb9c799c7a6d04e8039c7df9dcd835361a6fc=

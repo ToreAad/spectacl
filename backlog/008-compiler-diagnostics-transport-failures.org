@@ -1,0 +1,42 @@
+#+TITLE: 008 Improve compiler diagnostics and transport failure handling
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve spectacl as an agent-safe live Lisp workbench
+:DEPENDS: 006
+:ERGO_ID: CVRV47
+:CREATED: 2026-04-17
+:END:
+
+* Goal
+Give callers structured, actionable information when recompilation or transport operations fail or stall.
+
+* Scope
+- Return structured compiler diagnostics with severity and source metadata where available
+- Add timeout-aware transport behavior and clearer classification of refusal, timeout, parse failure, and unsupported operations
+- Improve reporting around partial responses and malformed protocol payloads
+- Keep exit behavior compatible with shell usage while exposing machine-visible status in structured modes
+
+* Acceptance criteria
+- Recompile and recompile-file can surface structured diagnostics instead of only raw text
+- Connection failure classes are distinguishable without string matching
+- Timeouts are configurable and covered by tests or smoke verification
+- Protocol parsing failures produce useful diagnostic output rather than opaque failure
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: spectacl-improvements.md
+- Related code: src/transport.lisp
+- Related code: src/recompile.lisp
+- Related code: tests/recompile.lisp
+- Related code: tests/transport.lisp
+
+* Open questions
+- How much diagnostic detail should appear in human-readable mode versus structured modes?
+- Should timeout configuration be global only, per-command only, or both?
+
+* Results
+- Add timeout-aware transport reasons and recompile diagnostic coverage
+  - Path: =src/transport.lisp=
+  - Commit: =169eb9c799c7a6d04e8039c7df9dcd835361a6fc=

@@ -1,0 +1,23 @@
+#+TITLE: 016 Smoke-test images with foreign-package features
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS: 015
+:ERGO_ID: 7QKG6K
+:CREATED: 2026-11-18
+:END:
+
+* Goal
+Catch transport regressions like the CFFI-FEATURES failure before users do.
+
+* Scope
+- Add a smoke fixture that pushes a non-keyword symbol from a package spectacl does not have onto =*features*= (no real CFFI needed, e.g. a =FIXTURE-FEATURES= package)
+- Smoke steps: =ping= while that feature is present; an =eval= that changes =*features*= during the call (which makes Slynk send =:new-features=); then a further =eval=
+- Run under the same harness as the existing smoke test
+
+* Acceptance criteria
+- The new smoke steps fail on 82c082d (before the fix) and pass on 47e7788 and later
+- They run as part of =nix flake check=
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

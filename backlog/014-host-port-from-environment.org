@@ -1,0 +1,26 @@
+#+TITLE: 014 Read host and port defaults from the environment
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS:
+:ERGO_ID: WORIOW
+:CREATED: 2026-11-18
+:END:
+
+* Goal
+A process that launches an agent can point spectacl at the right image once, instead of every command carrying =--port=.
+
+* Scope
+- Add =SPECTACL_HOST= and =SPECTACL_PORT= (and optionally =SPECTACL_PACKAGE=) as defaults
+- Precedence: built-in default < environment < command-line flag
+- Include the resolved host and port in connection errors and in =quickstart= output
+
+* Acceptance criteria
+- With =SPECTACL_PORT=4101=, =spectacl ping= connects to 4101; =--port= still overrides it
+- Precedence is documented in README and =--help=, and covered by unit tests
+
+* Evidence
+- Claude Code refuses Bash commands containing =$VARIABLES= ("A variable in this command can't be checked before it runs"). green-stuff therefore writes the Slynk port into the agent's prompt literally. That gets fragile when the agent also runs staging images on other ports.
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.

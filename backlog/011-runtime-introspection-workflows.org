@@ -1,0 +1,41 @@
+#+TITLE: 011 Expand runtime introspection and agent workflow commands
+:PROPERTIES:
+:STATUS: DONE
+:EPIC: Improve spectacl as an agent-safe live Lisp workbench
+:DEPENDS: 006 009
+:ERGO_ID: XZJ4ZV
+:CREATED: 2026-04-17
+:END:
+
+* Goal
+Broaden =spectacl= from symbol-centric querying into a more complete runtime workbench for agent-driven exploration and multi-step editing workflows.
+
+* Scope
+- Add object and runtime state inspection commands such as object inspection, slot summaries, thread discovery, or equivalent
+- Expand semantic cross-reference and relationship queries where the backend can answer them reliably
+- Add agent-oriented workflow helpers such as stdin-friendly form input, batched command execution, or edit planning helpers
+- Keep the first pass focused on workflows that materially reduce shell quoting friction and repeated round-trips
+
+* Acceptance criteria
+- At least one meaningful object/runtime inspection path exists without requiring raw =eval=
+- At least one batch or stdin-oriented workflow reduces multi-command agent orchestration overhead
+- New xref or relationship commands provide information beyond existing call and variable-reference queries
+- Added commands are documented and verified locally
+
+* Clarification reminder
+If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* References
+- Design doc: spectacl-improvements.md
+- Related code: src/structured.lisp
+- Related code: src/query.lisp
+- Related code: src/cli.lisp
+
+* Open questions
+- Which runtime inspection command has the best implementation-to-value ratio for the first pass?
+- Should batch execution be a dedicated command, stdin support, or both?
+
+* Results
+- Add class-of, slots, subclasses, and stdin workflows for eval/edit with docs and verification
+  - Path: =src/structured.lisp=
+  - Commit: =9ecf4e81d49a1f36dbf4ebc6c8fc73488f60720d=
