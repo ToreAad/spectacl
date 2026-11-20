@@ -664,7 +664,7 @@
      :asdf-not-available
      "ASDF runtime support is not available.")
     ("source-locations"
-     ("find-definition" "symbol-info")
+     ("find-definition" "symbol-info" "find-source")
      (("SLYNK" "FIND-DEFINITIONS-FOR-EMACS"))
      :definition-locations-not-available
      "Definition lookup support is not available.")

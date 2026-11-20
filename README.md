@@ -17,6 +17,7 @@ The current first-pass command surface is:
 - `apropos <term>`
 - `find-definition <symbol>`
 - `find-refs <symbol>`
+- `find-source <form>`
 - `eval [--stdin] <form>`
 - `list-symbols <file>`
 - `symbol-info <symbol>`
@@ -75,6 +76,25 @@ Edit commands also support preview-only safety flags:
   `(in-package ...)` and records its real position, so `find-definition`
   keeps pointing at it
 - `--stdin` reads exactly one top-level form from standard input for `eval` and edit commands
+
+## Finding The Source Of A Function Value
+
+`find-source <form>` evaluates the form in the image and, when the value is a
+function (named, anonymous or a closure), reports where it was defined, with
+the same source-location shape as `find-definition`. That reaches handlers,
+renderers and callbacks kept in tables, which have no name to look up:
+
+```shell
+spectacl find-source '(gethash "/tab/kanban/add" my-app::*routes*)'
+spectacl --format json find-source '(my-app::route-function (my-app::find-route :post "/x"))'
+```
+
+A value that is not a function gives status `not-found` (reason
+`not-a-function`, exit 0); a function without recorded source (typed at a
+REPL, built with `compile nil`) gives `no-source` (exit 0). An error while
+evaluating the form gives `eval-error` and a form that does not read gives
+`read-error` (exit 1). The location comes from Slynk's
+`find-source-location`, i.e. SBCL's recorded debug source.
 
 ## Read-Only Mode
 
@@ -144,7 +164,7 @@ Machine-readable coverage in this pass includes:
 
 - `eval`
 - `ping`, `image-info`, `capabilities`
-- `find-definition`, `find-refs`
+- `find-definition`, `find-refs`, `find-source`
 - `symbol-info`, `list-package-symbols`, `methods`, `class-info`
 - `class-of`, `slots`, `subclasses`
 - `macroexpand`, `find-variable-refs`, `list-packages`, `loaded-systems`
@@ -214,7 +234,7 @@ and value are cut separately, a long compile log cannot hide the value.
 - `file-discovery` covers `file-definitions`
 - `identity` covers `ping` and `image-info`
 - `system-discovery` covers `loaded-systems` and `system-files`
-- `source-locations` covers `find-definition` and `symbol-info`
+- `source-locations` covers `find-definition`, `symbol-info` and `find-source`
 - `class-introspection` covers `methods`, `class-info`, `class-of`, `slots`, and `subclasses`
 - `variable-xref` covers `find-variable-refs`
 - `debugger` covers `debugger-attach`, `backtrace`, `frame-locals`, `frame-source`, `restarts`, and `condition-info`
@@ -387,7 +407,7 @@ and leaves no worker thread waiting. It loads the fixture ASDF system into the
 temporary Slynk image and covers `ping`, `image-info`, `capabilities`,
 `system-files`, `symbol-info`,
 `methods`, `class-info`, `class-of`, `slots`, `subclasses`, `macroexpand`,
-`find-variable-refs`, `eval`, `signature`, `find-definition`,
+`find-variable-refs`, `find-source`, `eval`, `signature`, `find-definition`,
 `recompile-file`, `recompile`, and `replace-symbol` including stdin-based
 replacement and rollback-on-compile-failure. With `task smoketest`, if port
 `4005` is already occupied the smoke harness stops rather than reusing the

@@ -172,7 +172,7 @@ Normalized source locations use a structured object instead of a flat string:
 This pass applies machine-readable coverage to:
 
 - `eval`
-- `find-definition`, `find-refs`
+- `find-definition`, `find-refs`, `find-source`
 - `symbol-info`, `list-package-symbols`, `methods`, `class-info`, `class-of`, `slots`, `subclasses`
 - `macroexpand`, `find-variable-refs`, `list-packages`, `loaded-systems`
 - `recompile`, `recompile-file`
@@ -243,6 +243,20 @@ Uses `slynk:xref :calls`. Returns one `(name . location)` pair per line.
 
 ```
 $ spectacl find-refs my-project:process-batch
+```
+
+#### `find-source <form>`
+
+Evaluates FORM in the image. When the value is a function (named, anonymous
+or a closure), returns its source location from Slynk's
+`find-source-location` (SBCL's debug source), in the same shape as
+`find-definition`. This reaches functions kept in tables (route handlers,
+renderers) that have no name. A non-function value gives `:not-found` /
+`:not-a-function`; a function without source gives `:no-source`.
+
+```
+$ spectacl find-source '(gethash "x" my-project::*handlers*)'
+/home/user/my-project/src/handlers.lisp:2140
 ```
 
 #### `eval [--stdin] <form>`
@@ -666,6 +680,7 @@ Use it to look up real runtime information rather than guessing.
   spectacl apropos <term>              search symbols by substring
   spectacl find-definition <symbol>    source file and offset
   spectacl find-refs <symbol>          all call sites
+  spectacl find-source <form>          source of a function value (lambda/closure in a table)
   spectacl find-variable-refs <symbol> read/write/bind references for globals
   spectacl methods <symbol>            methods of a generic function
   spectacl class-info <symbol>         structured class and slot metadata

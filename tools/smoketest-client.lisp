@@ -676,12 +676,45 @@ failures are written to stdout)."
    (lambda (stderr)
      (search "Refused in read-only mode: eval" stderr))))
 
+(defun run-find-source-smoke-test ()
+  (let* ((path (make-temp-source-path))
+         (path-string (namestring path))
+         (table (format nil "*spectacl-smoke-handlers-~A*"
+                        (string-downcase (symbol-name (gensym "T-"))))))
+    (unwind-protect
+         (progn
+           (write-smoke-form
+            path-string
+            (format nil "(in-package #:cl-user)~%(defvar ~A (make-hash-table :test 'equal))~%(setf (gethash \"x\" ~A)~%      (let ((count 0)) (lambda () (incf count))))~%"
+                    table table))
+           (assert-cli-success
+            "Load temp source for find-source"
+            (smoketest-command-arguments "recompile-file" path-string)
+            (lambda (stdout) (search "Compiled and loaded" stdout)))
+           (assert-cli-exit
+            "Find-source of a closure in a hash table"
+            (smoketest-command-arguments "--format" "json" "find-source"
+                                         (format nil "(gethash \"x\" ~A)" table))
+            0
+            (lambda (stdout)
+              (string-contains-all-p stdout
+                                     (list "\"status\":\"ok\""
+                                           (format nil "\"file\":\"~A\"" path-string)
+                                           "\"line\":4"))))
+           (assert-cli-success
+            "Find-source of a non-function"
+            (smoketest-command-arguments "find-source" "(+ 1 2)")
+            (lambda (stdout) (search "Not a function" stdout))))
+      (when (probe-file path)
+        (delete-file path)))))
+
 (defparameter *smoke-groups*
   '(("basic" . run-basic-smoke-test)
     ("foreign-features" . run-foreign-features-smoke-test)
     ("structured-eval" . run-structured-eval-smoke-test)
     ("debugger" . run-debugger-fail-fast-smoke-test)
     ("read-only" . run-read-only-smoke-test)
+    ("find-source" . run-find-source-smoke-test)
     ("risky-fixture" . run-risky-fixture-introspection-smoke-test)
     ("recompile" . run-recompile-workflow-smoke-test)
     ("runtime-introspection" . run-runtime-introspection-smoke-test)
