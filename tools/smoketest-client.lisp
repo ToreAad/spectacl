@@ -664,11 +664,24 @@ failures are written to stdout)."
                               "(+ 40 2)"
                               42))
 
+(defun run-read-only-smoke-test ()
+  (assert-cli-success
+   "Read-only find-definition"
+   (smoketest-command-arguments "--read-only" "find-definition" "spectacl:main")
+   (lambda (stdout)
+     (search "src/main.lisp" stdout)))
+  (assert-cli-failure
+   "Read-only eval"
+   (smoketest-command-arguments "--read-only" "eval" "(+ 1 2)")
+   (lambda (stderr)
+     (search "Refused in read-only mode: eval" stderr))))
+
 (defparameter *smoke-groups*
   '(("basic" . run-basic-smoke-test)
     ("foreign-features" . run-foreign-features-smoke-test)
     ("structured-eval" . run-structured-eval-smoke-test)
     ("debugger" . run-debugger-fail-fast-smoke-test)
+    ("read-only" . run-read-only-smoke-test)
     ("risky-fixture" . run-risky-fixture-introspection-smoke-test)
     ("recompile" . run-recompile-workflow-smoke-test)
     ("runtime-introspection" . run-runtime-introspection-smoke-test)

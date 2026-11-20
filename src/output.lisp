@@ -11,6 +11,7 @@
     (:read-error . 1)
     (:eval-error . 1)
     (:debugger . 1)
+    (:refused . 1)
     (:compile-failed . 1)
     (:load-failed . 1)
     (:transport-failed . 1)))

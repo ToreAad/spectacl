@@ -53,6 +53,11 @@ Connection targeting is explicit at the CLI layer:
 - `--format text|lisp|json` selects human or machine-readable output,
   defaulting to `text`
 - `--timeout-ms <ms|none>` bounds every remote call, default 5 minutes
+- `--read-only` (or `SPECTACL_READ_ONLY=1`) refuses commands that run code
+  or edit files (`eval`, `class-of`, `slots`, `find-source`, `macroexpand`,
+  recompile and edit commands) with status `refused`. It guards against
+  mistakes; it is not a security boundary against anyone who can reach the
+  Slynk port
 - `--max-output <n|all>` cuts relayed text (`eval`, `describe`) to `n` lines
   and `100*n` characters, default 200, keeping head and tail
 
@@ -145,6 +150,7 @@ Top-level statuses are normalized to:
 - `:read-error`
 - `:eval-error`
 - `:debugger`
+- `:refused`
 - `:compile-failed`
 - `:load-failed`
 - `:transport-failed`

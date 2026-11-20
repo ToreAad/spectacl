@@ -43,6 +43,19 @@ The character limit is 100 times the line limit.")
   "Global options whose default can come from an environment variable.
 Precedence: built-in default < environment variable < command-line flag.")
 
+(defparameter +read-only-refused-commands+
+  '(("eval" . "evaluates arbitrary code")
+    ("class-of" . "evaluates its form argument")
+    ("slots" . "evaluates its form argument")
+    ("find-source" . "evaluates its form argument")
+    ("macroexpand" . "runs macro functions, which can execute arbitrary code")
+    ("recompile" . "compiles and loads code")
+    ("recompile-file" . "compiles and loads code")
+    ("replace-symbol" . "edits source files and can recompile them")
+    ("insert-before" . "edits source files and can recompile them")
+    ("insert-after" . "edits source files and can recompile them"))
+  "Commands refused in read-only mode, with the reason.")
+
 (defvar *environment-lookup* #'sb-ext:posix-getenv
   "Function of one argument (a variable name) returning its value or NIL.
 Tests rebind it to supply a fake environment.")
@@ -62,6 +75,7 @@ spectacl aborted that request, so the image is not left waiting."))
   (timeout-ms +default-timeout-ms+ :type (or null integer))
   (format +default-format+ :type keyword)
   (max-output +default-max-output-lines+ :type (or null integer))
+  (read-only nil :type boolean)
   (sources '() :type list)
   (command nil :type (or null string))
   (command-arguments '() :type list))
@@ -139,7 +153,7 @@ spectacl aborted that request, so the image is not left waiting."))
          :message (apply #'format nil control-string arguments)))
 
 (defun print-usage (&optional (stream *standard-output*))
-  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] [--timeout-ms <ms>] [--format <format>] [--max-output <n|all>] <command> [arguments]~%")
+  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] [--timeout-ms <ms>] [--format <format>] [--max-output <n|all>] [--read-only] <command> [arguments]~%")
   (format stream "~%")
   (format stream "Global options:~%")
   (format stream "  --host <host>       Slynk/Swank host (default: ~A, env SPECTACL_HOST)~%" +default-host+)
@@ -150,6 +164,7 @@ spectacl aborted that request, so the image is not left waiting."))
   (format stream "  --max-output <n>    Cut relayed text to n lines (and 100*n characters), keeping~%")
   (format stream "                      head and tail; all disables (default: ~D, env SPECTACL_MAX_OUTPUT)~%"
           +default-max-output-lines+)
+  (format stream "  --read-only         Refuse commands that run code or edit files (env SPECTACL_READ_ONLY=1)~%")
   (format stream "  -h                  Show this help text~%")
   (format stream "~%")
   (format stream "Precedence: built-in default < environment variable < command-line flag.~%")
@@ -255,6 +270,8 @@ spectacl aborted that request, so the image is not left waiting."))
   (format stream "  - Bare names resolve in CL-USER unless --package is set.~%")
   (format stream "  - task run -- --help shows the full command surface through the dev wrapper.~%")
   (format stream "  - --format text is human-oriented; --format lisp/json uses the shared machine envelope.~%")
+  (format stream "  - --read-only (or SPECTACL_READ_ONLY=1) refuses eval, macroexpand, class-of, slots,~%")
+  (format stream "    recompile and edit commands; it guards against mistakes, not against attackers.~%")
   (finish-output stream))
 
 (defun print-quickstart (&optional (stream *standard-output*) context)
@@ -362,8 +379,22 @@ spectacl aborted that request, so the image is not left waiting."))
              (setf (getf (getf state :sources) value-key) variable))
   state)
 
+(defun environment-flag-p (name)
+  "True when the variable NAME is set to something other than 0, false, no
+or off (case-insensitive). Empty or unset is false."
+  (let ((value (environment-value name)))
+    (and value
+         (not (member value '("0" "false" "no" "off") :test #'string-equal)))))
+
+(defun apply-environment-flags (state)
+  (when (environment-flag-p "SPECTACL_READ_ONLY")
+    (setf (getf state :read-only) t)
+    (setf (getf (getf state :sources) :read-only) "SPECTACL_READ_ONLY"))
+  state)
+
 (defun make-cli-parse-state ()
-  (apply-environment-defaults
+  (apply-environment-flags
+   (apply-environment-defaults
    (list :host +default-host+
          :port +default-port+
          :package +default-package+
@@ -376,7 +407,8 @@ spectacl aborted that request, so the image is not left waiting."))
          :seen-package nil
          :seen-timeout-ms nil
          :seen-format nil
-         :seen-max-output nil)))
+         :seen-max-output nil
+         :read-only nil))))
 
 (defun long-option-p (argument)
   (and (> (length argument) 2)
@@ -423,6 +455,7 @@ spectacl aborted that request, so the image is not left waiting."))
    :timeout-ms (getf state :timeout-ms)
    :format (getf state :format)
    :max-output (getf state :max-output)
+   :read-only (getf state :read-only)
    :sources (getf state :sources)
    :command command
    :command-arguments arguments))
@@ -435,6 +468,9 @@ spectacl aborted that request, so the image is not left waiting."))
                ((or (string= argument "--help")
                     (string= argument "-h"))
                 (return-from parse-cli-arguments :help))
+               ((string= argument "--read-only")
+                (setf (getf state :read-only) t)
+                (setf (getf (getf state :sources) :read-only) :flag))
                ((known-global-option-p argument)
                 (setf arguments
                       (parse-global-option argument arguments state)))
@@ -445,12 +481,41 @@ spectacl aborted that request, so the image is not left waiting."))
                   (cli-context-from-parse-state state argument arguments)))))
     (signal-cli-error "Missing command")))
 
+(defun read-only-refusal-reason (command-name)
+  (cdr (assoc (string-downcase command-name) +read-only-refused-commands+
+              :test #'string=)))
+
+(defun read-only-allowed-commands ()
+  (remove-if #'read-only-refusal-reason (reverse *command-order*)))
+
+(defun refuse-read-only-command (context command-name reason)
+  (let ((message (format nil "Refused in read-only mode: ~A ~A."
+                         command-name reason)))
+    (if (machine-readable-format-p context)
+        (emit-machine-result
+         context
+         (make-command-result command-name
+                              :refused
+                              :reason :read-only
+                              :message message
+                              :result (list :command command-name)))
+        (error 'spectacl-error
+               :message (format nil "~A~%Allowed in read-only mode: ~{~A~^, ~}"
+                                message
+                                (read-only-allowed-commands))
+               :exit-code 1))))
+
 (defun dispatch-command (context)
   (let* ((command-name (cli-context-command context))
          (handler (and command-name
                        (gethash (string-downcase command-name) *command-handlers*))))
     (unless handler
       (signal-runtime-error "Unknown or unimplemented command: ~A" command-name))
+    (when (cli-context-read-only context)
+      (let ((reason (read-only-refusal-reason command-name)))
+        (when reason
+          (return-from dispatch-command
+            (refuse-read-only-command context command-name reason)))))
     (when (and (machine-readable-format-p context)
                (not (command-machine-readable-p command-name)))
       (return-from dispatch-command

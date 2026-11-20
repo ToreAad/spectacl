@@ -76,6 +76,34 @@ Edit commands also support preview-only safety flags:
   keeps pointing at it
 - `--stdin` reads exactly one top-level form from standard input for `eval` and edit commands
 
+## Read-Only Mode
+
+`--read-only` (or `SPECTACL_READ_ONLY=1`; `0`, `false`, `no`, `off` and empty
+mean off) lets an agent inspect an image without running code through
+spectacl. No flag turns it off once the variable is set. These commands are
+refused with status `refused` (reason `read-only`) and exit code 1, before
+anything is sent to the image:
+
+- `eval`: evaluates arbitrary code
+- `class-of`, `slots`, `find-source`: evaluate their form argument
+- `macroexpand`: runs macro functions, which can execute arbitrary code
+- `recompile`, `recompile-file`: compile and load code
+- `replace-symbol`, `insert-before`, `insert-after`: edit source files
+
+Everything else stays available: `quickstart`, `ping`, `image-info`,
+`capabilities`, `signature`, `doc`, `describe`, `apropos`,
+`find-definition`, `find-refs`, `symbol-info`, `list-package-symbols`,
+`methods`, `class-info`, `subclasses`, `find-variable-refs`,
+`list-packages`, `loaded-systems`, `file-definitions`, `system-files`,
+`list-symbols` and the debugger inspection commands (`debugger-attach`,
+`backtrace`, `frame-locals`, `frame-source`, `restarts`, `condition-info`).
+These pass names as strings and never read user text with the Lisp reader in
+the image, though printing results can still run `print-object` methods.
+
+Read-only mode guards against agent and operator mistakes and lets a
+permission allowlist grant introspection without `eval`. It is not a security
+boundary: anyone who can reach the Slynk port can run any code directly.
+
 ## Output Formats
 
 `text` remains the default for shell use. Core query, introspection,
@@ -107,6 +135,7 @@ The normalized status set is:
 - `read-error`
 - `eval-error`
 - `debugger`
+- `refused`
 - `compile-failed`
 - `load-failed`
 - `transport-failed`

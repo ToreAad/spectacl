@@ -24,6 +24,7 @@
                (:file "tests/transport")
                (:file "tests/query")
                (:file "tests/eval")
+               (:file "tests/read-only")
                (:file "tests/recompile")
                (:file "tests/fixtures")
                (:file "tests/structured")
