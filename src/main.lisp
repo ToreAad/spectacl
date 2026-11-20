@@ -5,11 +5,16 @@
   #-sbcl (uiop:command-line-arguments))
 
 (defun main (&optional (arguments (default-command-line-arguments)))
+  (with-usage-log ()
+    (run-main arguments)))
+
+(defun run-main (arguments)
   (handler-case
       (let ((exit-code (run-cli arguments)))
         (finish-output *standard-output*)
         exit-code)
     (spectacl-error (condition)
+      (setf *usage-condition* condition)
       (format *error-output* "~A~%" (spectacl-error-message condition))
       (when (spectacl-error-show-usage-p condition)
         (terpri *error-output*)
@@ -17,6 +22,7 @@
       (finish-output *error-output*)
       (spectacl-error-exit-code condition))
     (error (condition)
+      (setf *usage-condition* condition)
       (format *error-output* "Unhandled error: ~A~%" condition)
       (finish-output *error-output*)
       1)))

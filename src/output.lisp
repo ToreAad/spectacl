@@ -239,6 +239,7 @@ value is true when something was cut."
     envelope))
 
 (defun emit-machine-result (context result)
+  (note-usage-status (getf result :status))
   (case (cli-context-format context)
     (:lisp
      (prin1 result)
@@ -254,6 +255,7 @@ value is true when something was cut."
   (result-status-exit-code (getf result :status)))
 
 (defun emit-command-result (context result text-emitter)
+  (note-usage-status (getf result :status))
   (if (machine-readable-format-p context)
       (emit-machine-result context result)
       (progn

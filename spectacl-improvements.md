@@ -357,6 +357,21 @@ If the goal is maximum practical value soonest, the order should be:
 7. object inspection and thread/runtime state commands
 8. higher-level refactoring and symbol-creation helpers
 
+## Command Usage Review (pending)
+
+Before investing further in the wider command surface, measure what is used.
+`SPECTACL_USAGE_LOG=<path>` records one JSON line per invocation (time,
+command, status, exit code, duration; never arguments), and the quickstart
+now has a short "ask the image before grepping" section that points agents
+at `find-definition`, `find-refs`, `find-variable-refs`, `describe`,
+`find-source`, `macroexpand` and `system-files`.
+
+The review itself is still to be written once a few weeks of data exist
+(green-stuff's usage log and its transcript of agent tool calls): which
+commands to promote, keep, or mark experimental. Starting point from the
+first green-stuff run: only `eval` was used, and structural editing had no
+use because editing the file and reloading takes 0.4s.
+
 ## Bottom Line
 
 The next version of `spectacl` should aim to be more than "Slynk access from

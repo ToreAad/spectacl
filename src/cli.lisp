@@ -56,6 +56,18 @@ Precedence: built-in default < environment variable < command-line flag.")
     ("insert-after" . "edits source files and can recompile them"))
   "Commands refused in read-only mode, with the reason.")
 
+(defvar *usage-command* nil
+  "Name of the command being run, once the command line has been parsed.")
+
+(defvar *usage-status* nil
+  "Status of the command's result, when it produced one.")
+
+(defvar *usage-condition* nil
+  "The error that ended the command, if any.")
+
+(defvar *usage-format* nil
+  "Output format of the command being run.")
+
 (defvar *environment-lookup* #'sb-ext:posix-getenv
   "Function of one argument (a variable name) returning its value or NIL.
 Tests rebind it to supply a fake environment.")
@@ -242,6 +254,21 @@ spectacl aborted that request, so the image is not left waiting."))
   (format stream "    $ spectacl.exe --format lisp find-definition spectacl:main~%")
   (format stream "~%"))
 
+(defun print-quickstart-agent-questions (stream)
+  (format stream "3b. ASK THE IMAGE BEFORE GREPPING~%")
+  (format stream "~%")
+  (format stream "  The image knows what is loaded now; files only say what was written.~%")
+  (format stream "  These answer in one call what otherwise takes several greps and reads:~%")
+  (format stream "    Where is it defined?          $ spectacl find-definition my-app:render-page~%")
+  (format stream "    Who calls it?                 $ spectacl find-refs my-app:render-page~%")
+  (format stream "    Who reads or sets a global?   $ spectacl find-variable-refs my-app:*config*~%")
+  (format stream "    What is it (arglist, type)?   $ spectacl describe my-app:render-page~%")
+  (format stream "    Which code is in this table?  $ spectacl find-source \"(gethash \\\"/x\\\" my-app::*routes*)\"~%")
+  (format stream "    What does this macro make?    $ spectacl macroexpand \"(my-app:define-tab ...)\"~%")
+  (format stream "    Which files make the system?  $ spectacl system-files my-app~%")
+  (format stream "  Grep is still right for text: comments, strings, files that are not loaded.~%")
+  (format stream "~%"))
+
 (defun print-quickstart-debugging (stream)
   (format stream "4. INSPECT A LIVE DEBUGGER STOP~%")
   (format stream "~%")
@@ -278,6 +305,7 @@ spectacl aborted that request, so the image is not left waiting."))
 (defun print-quickstart (&optional (stream *standard-output*) context)
   (print-quickstart-startup stream context)
   (print-quickstart-inspection stream)
+  (print-quickstart-agent-questions stream)
   (print-quickstart-debugging stream)
   (print-quickstart-editing stream)
   (finish-output stream))
@@ -510,6 +538,8 @@ or off (case-insensitive). Empty or unset is false."
   (let* ((command-name (cli-context-command context))
          (handler (and command-name
                        (gethash (string-downcase command-name) *command-handlers*))))
+    (setf *usage-command* (and command-name (string-downcase command-name))
+          *usage-format* (cli-context-format context))
     (unless handler
       (signal-runtime-error "Unknown or unimplemented command: ~A" command-name))
     (when (cli-context-read-only context)
@@ -549,6 +579,7 @@ or off (case-insensitive). Empty or unset is false."
   (let ((parsed-arguments (parse-cli-arguments arguments)))
     (if (eq parsed-arguments :help)
         (progn
+          (setf *usage-command* "help")
           (print-usage)
           0)
         (dispatch-command parsed-arguments))))

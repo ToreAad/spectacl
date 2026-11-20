@@ -45,6 +45,8 @@
     (is (= 0 exit-code))
     (is (search "spectacl quickstart" stdout))
     (is (search "1. START A SLYNK IMAGE" stdout))
+    (is (search "ASK THE IMAGE BEFORE GREPPING" stdout))
+    (is (search "$ spectacl find-refs" stdout))
     (is (search "$ task dev" stdout))
     (is (search "--timeout-ms" stdout))
     (is (search "$ spectacl.exe ping" stdout))
@@ -91,3 +93,70 @@
       (is (string= "" stdout))
       (is (search "Unhandled error: boom" stderr))
       (is-false (search "Usage: spectacl" stderr)))))
+
+(defun usage-log-lines (path)
+  (if (probe-file path)
+      (with-open-file (stream path)
+        (loop for line = (read-line stream nil)
+              while line
+              collect line))
+      '()))
+
+(defun call-with-usage-log-path (thunk)
+  (let ((path (merge-pathnames (format nil "spectacl-usage-~A.jsonl" (gensym))
+                               (uiop:temporary-directory))))
+    (unwind-protect
+         (funcall thunk path)
+      (when (probe-file path)
+        (delete-file path)))))
+
+(defun run-with-eval-stub (arguments)
+  (call-main-with-stub arguments
+                       (lambda (host port form &key package-name)
+                         (declare (ignore host port form package-name))
+                         (values "" "3" '()))))
+
+(test usage-log-appends-one-line-per-invocation
+  (call-with-usage-log-path
+   (lambda (path)
+     (with-environment ("SPECTACL_USAGE_LOG" (namestring path))
+       (run-with-eval-stub '("eval" "(+ 1 2)"))
+       (run-with-eval-stub '("--format" "json" "--read-only" "eval" "(+ 1 2)"))
+       (capture-main-run '("--bogus")))
+     (let ((lines (usage-log-lines path)))
+       (is (= 3 (length lines)))
+       (is (search "\"command\":\"eval\",\"status\":\"ok\",\"exit\":0" (first lines)))
+       (is (search "\"duration-ms\":" (first lines)))
+       (is (search "\"format\":\"text\"" (first lines)))
+       (is (search "\"time\":\"20" (first lines)))
+       (is (search "\"command\":\"eval\",\"status\":\"refused\",\"exit\":1" (second lines)))
+       (is (search "\"format\":\"json\"" (second lines)))
+       (is (search "\"command\":null,\"status\":\"usage-error\",\"exit\":1" (third lines)))
+       (is-false (search "(+ 1 2)" (first lines)))))))
+
+(test usage-log-writes-nothing-when-unset
+  (call-with-usage-log-path
+   (lambda (path)
+     (let ((original (symbol-function 'spectacl::append-usage-record))
+           (calls 0))
+       (unwind-protect
+            (progn
+              (setf (symbol-function 'spectacl::append-usage-record)
+                    (lambda (&rest arguments)
+                      (declare (ignore arguments))
+                      (incf calls)))
+              (with-environment ()
+                (run-with-eval-stub '("eval" "(+ 1 2)")))
+              (with-environment ("SPECTACL_USAGE_LOG" "")
+                (run-with-eval-stub '("eval" "(+ 1 2)"))))
+         (setf (symbol-function 'spectacl::append-usage-record) original))
+       (is (= 0 calls))
+       (is-false (probe-file path))))))
+
+(test usage-log-failure-does-not-fail-the-command
+  (with-environment ("SPECTACL_USAGE_LOG" "/nonexistent-dir-for-spectacl/usage.jsonl")
+    (multiple-value-bind (exit-code stdout stderr)
+        (run-with-eval-stub '("eval" "(+ 1 2)"))
+      (is (= 0 exit-code))
+      (is (string= (format nil "3~%") stdout))
+      (is (string= "" stderr)))))

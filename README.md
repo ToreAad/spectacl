@@ -227,6 +227,23 @@ note such as `[... 9800 lines cut; use --max-output all to see everything ...]`.
 `--max-output all` (or `SPECTACL_MAX_OUTPUT=all`) turns it off. Because output
 and value are cut separately, a long compile log cannot hide the value.
 
+## Usage Log
+
+Set `SPECTACL_USAGE_LOG=<path>` to append one JSON line per invocation, for
+example from the process that launches an agent:
+
+```json
+{"time":"2026-11-20T21:04:05Z","command":"eval","status":"ok","exit":0,"duration-ms":412,"format":"text"}
+```
+
+`status` is the result's status when the command produced one (also in text
+mode), otherwise `ok`, `usage-error`, `transport-failed`, `debugger` or
+`error`; `command` is `null` when the command line did not parse. Arguments
+are never logged. Nothing is written when the variable is unset or empty, and
+a log that cannot be written never fails the command. The log exists to see
+which commands agents and people actually use before growing the command
+surface (backlog 018).
+
 ## Capability Detection
 
 `capabilities` reports both local and image-scoped discovery support.

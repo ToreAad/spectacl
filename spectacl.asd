@@ -14,6 +14,7 @@
                (:file "src/find-source")
                (:file "src/recompile")
                (:file "src/edit")
+               (:file "src/usage-log")
                (:file "src/main")))
 
 (asdf:defsystem "spectacl/tests"
