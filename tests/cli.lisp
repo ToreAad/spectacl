@@ -8,7 +8,7 @@
     (is (string= "localhost" (spectacl::cli-context-host context)))
     (is (= 4005 (spectacl::cli-context-port context)))
     (is (string= "CL-USER" (spectacl::cli-context-package context)))
-    (is-false (spectacl::cli-context-timeout-ms context))
+    (is (= 300000 (spectacl::cli-context-timeout-ms context)))
     (is (eq :text (spectacl::cli-context-format context)))
     (is (string= "inspect" (spectacl::cli-context-command context)))
     (is (equal '("target") (spectacl::cli-context-command-arguments context)))))
@@ -70,7 +70,7 @@
                       (spectacl::parse-cli-arguments
                        '("--timeout-ms" "0" "cmd"))))))
     (is (typep condition 'spectacl::spectacl-error))
-    (is (string= "Timeout must be a positive integer in milliseconds: 0"
+    (is (string= "Timeout must be a positive integer in milliseconds or none: 0"
                  (spectacl::spectacl-error-message condition)))
     (is-true (spectacl::spectacl-error-show-usage-p condition))))
 
@@ -174,3 +174,10 @@
                 (spectacl::print-usage stream))))
     (is (search "SPECTACL_PORT" text))
     (is (search "built-in default < environment variable < command-line flag" text))))
+
+(test parse-cli-timeout-none-disables-default
+  (is-false (spectacl::cli-context-timeout-ms
+             (spectacl::parse-cli-arguments '("--timeout-ms" "none" "ping"))))
+  (with-environment ("SPECTACL_TIMEOUT_MS" "1500")
+    (is (= 1500 (spectacl::cli-context-timeout-ms
+                 (spectacl::parse-cli-arguments '("ping")))))))

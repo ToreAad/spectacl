@@ -4,7 +4,12 @@
 (defparameter +default-port+ 4005)
 (defparameter +default-package+ "CL-USER")
 (defparameter +default-format+ :text)
-(defparameter +default-timeout-ms+ nil)
+(defparameter +default-max-output-lines+ 200
+  "Default line limit for relayed text (eval output and values, describe).
+The character limit is 100 times the line limit.")
+(defparameter +max-output-characters-per-line+ 100)
+(defparameter +default-timeout-ms+ 300000
+  "Five minutes: no command waits forever. --timeout-ms none disables it.")
 
 (define-condition spectacl-error (error)
   ((message
@@ -32,7 +37,9 @@
 (defparameter +environment-option-variables+
   '(("--host" . "SPECTACL_HOST")
     ("--port" . "SPECTACL_PORT")
-    ("--package" . "SPECTACL_PACKAGE"))
+    ("--package" . "SPECTACL_PACKAGE")
+    ("--timeout-ms" . "SPECTACL_TIMEOUT_MS")
+    ("--max-output" . "SPECTACL_MAX_OUTPUT"))
   "Global options whose default can come from an environment variable.
 Precedence: built-in default < environment variable < command-line flag.")
 
@@ -40,12 +47,21 @@ Precedence: built-in default < environment variable < command-line flag.")
   "Function of one argument (a variable name) returning its value or NIL.
 Tests rebind it to supply a fake environment.")
 
+(define-condition debugger-entered (spectacl-error)
+  ((result
+    :initarg :result
+    :initform nil
+    :reader debugger-entered-result))
+  (:documentation "The image entered the debugger while serving a request.
+spectacl aborted that request, so the image is not left waiting."))
+
 (defstruct cli-context
   (host +default-host+ :type string)
   (port +default-port+ :type integer)
   (package +default-package+ :type string)
   (timeout-ms +default-timeout-ms+ :type (or null integer))
   (format +default-format+ :type keyword)
+  (max-output +default-max-output-lines+ :type (or null integer))
   (sources '() :type list)
   (command nil :type (or null string))
   (command-arguments '() :type list))
@@ -123,14 +139,17 @@ Tests rebind it to supply a fake environment.")
          :message (apply #'format nil control-string arguments)))
 
 (defun print-usage (&optional (stream *standard-output*))
-  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] [--timeout-ms <ms>] [--format <format>] <command> [arguments]~%")
+  (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] [--timeout-ms <ms>] [--format <format>] [--max-output <n|all>] <command> [arguments]~%")
   (format stream "~%")
   (format stream "Global options:~%")
   (format stream "  --host <host>       Slynk/Swank host (default: ~A, env SPECTACL_HOST)~%" +default-host+)
   (format stream "  --port <port>       Slynk/Swank port (default: ~D, env SPECTACL_PORT)~%" +default-port+)
   (format stream "  --package <package> Default package for bare symbols (default: ~A, env SPECTACL_PACKAGE)~%" +default-package+)
-  (format stream "  --timeout-ms <ms>   Remote operation timeout in milliseconds (default: none)~%")
+  (format stream "  --timeout-ms <ms>   Remote operation timeout in milliseconds, or none (default: ~D, env SPECTACL_TIMEOUT_MS)~%" +default-timeout-ms+)
   (format stream "  --format <format>   Output format: text, lisp, or json (default: text)~%")
+  (format stream "  --max-output <n>    Cut relayed text to n lines (and 100*n characters), keeping~%")
+  (format stream "                      head and tail; all disables (default: ~D, env SPECTACL_MAX_OUTPUT)~%"
+          +default-max-output-lines+)
   (format stream "  -h                  Show this help text~%")
   (format stream "~%")
   (format stream "Precedence: built-in default < environment variable < command-line flag.~%")
@@ -174,7 +193,9 @@ Tests rebind it to supply a fake environment.")
   (format stream "  spectacl defaults to localhost:4005. Set SPECTACL_HOST / SPECTACL_PORT~%")
   (format stream "  (and SPECTACL_PACKAGE) once for a session, or pass --host / --port per call.~%")
   (format stream "  Flags override the environment, which overrides the built-in defaults.~%")
-  (format stream "  Use --timeout-ms to fail slow remote calls instead of waiting indefinitely.~%")
+  (format stream "  Remote calls time out after 5 minutes; change it with --timeout-ms <ms|none>.~%")
+  (format stream "  If a form enters the debugger, spectacl reports the condition, aborts the~%")
+  (format stream "  request (no debugger is left waiting) and exits non-zero.~%")
   (format stream "~%")
   (format stream "2. CHECK THE CONNECTION~%")
   (format stream "~%")
@@ -200,6 +221,7 @@ Tests rebind it to supply a fake environment.")
   (format stream "~%")
   (format stream "  Ask for machine-readable output when you need stable contracts:~%")
   (format stream "    $ spectacl.exe --format json ping~%")
+  (format stream "    $ spectacl.exe --format json eval \"(+ 1 2)\"~%")
   (format stream "    $ spectacl.exe --format json symbol-info spectacl:main~%")
   (format stream "    $ spectacl.exe --format lisp find-definition spectacl:main~%")
   (format stream "~%"))
@@ -277,15 +299,26 @@ Tests rebind it to supply a fake environment.")
       (signal-cli-error "Port must be an integer: ~A" value))))
 
 (defun parse-timeout-ms (value)
+  (when (string-equal value "none")
+    (return-from parse-timeout-ms nil))
   (handler-case
       (let ((timeout-ms (parse-integer value)))
         (unless (plusp timeout-ms)
-          (signal-cli-error "Timeout must be a positive integer in milliseconds: ~A"
+          (signal-cli-error "Timeout must be a positive integer in milliseconds or none: ~A"
                             value))
         timeout-ms)
     (parse-error ()
-      (signal-cli-error "Timeout must be a positive integer in milliseconds: ~A"
+      (signal-cli-error "Timeout must be a positive integer in milliseconds or none: ~A"
                         value))))
+
+(defun parse-max-output (value)
+  (when (string-equal value "all")
+    (return-from parse-max-output nil))
+  (let ((lines (ignore-errors (parse-integer value))))
+    (unless (and lines (plusp lines))
+      (signal-cli-error "Max output must be a positive number of lines or all: ~A"
+                        value))
+    lines))
 
 (defun duplicate-option-p (seen-option option-name)
   (when seen-option
@@ -336,12 +369,14 @@ Tests rebind it to supply a fake environment.")
          :package +default-package+
          :timeout-ms +default-timeout-ms+
          :format +default-format+
+         :max-output +default-max-output-lines+
          :sources '()
          :seen-host nil
          :seen-port nil
          :seen-package nil
          :seen-timeout-ms nil
-         :seen-format nil)))
+         :seen-format nil
+         :seen-max-output nil)))
 
 (defun long-option-p (argument)
   (and (> (length argument) 2)
@@ -350,7 +385,7 @@ Tests rebind it to supply a fake environment.")
 
 (defun known-global-option-p (argument)
   (member argument
-          '("--host" "--port" "--package" "--timeout-ms" "--format")
+          '("--host" "--port" "--package" "--timeout-ms" "--format" "--max-output")
           :test #'string=))
 
 (defun parse-global-option-value (option value)
@@ -361,6 +396,8 @@ Tests rebind it to supply a fake environment.")
      (parse-timeout-ms value))
     ((string= option "--format")
      (parse-format value))
+    ((string= option "--max-output")
+     (parse-max-output value))
     (t
      value)))
 
@@ -385,6 +422,7 @@ Tests rebind it to supply a fake environment.")
    :package (getf state :package)
    :timeout-ms (getf state :timeout-ms)
    :format (getf state :format)
+   :max-output (getf state :max-output)
    :sources (getf state :sources)
    :command command
    :command-arguments arguments))
@@ -428,7 +466,17 @@ Tests rebind it to supply a fake environment.")
               :transport-failed
               :reason (transport-error-reason condition)
               :message (spectacl-error-message condition)
-              :result (transport-error-result condition)))))
+              :result (transport-error-result condition))))
+          (debugger-entered (condition)
+            (emit-machine-result
+             context
+             (make-command-result
+              command-name
+              :debugger
+              :reason :debugger-entered
+              :message (getf (getf (debugger-entered-result condition) :condition)
+                             :message)
+              :result (debugger-entered-result condition)))))
         (funcall handler context))))
 
 (defun run-cli (arguments)

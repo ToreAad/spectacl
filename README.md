@@ -49,6 +49,9 @@ The target image and default package come from, in increasing precedence:
 2. environment variables: `SPECTACL_HOST`, `SPECTACL_PORT`, `SPECTACL_PACKAGE`
 3. command-line flags: `--host`, `--port`, `--package`
 
+The same precedence applies to `SPECTACL_TIMEOUT_MS` (`--timeout-ms`) and
+`SPECTACL_MAX_OUTPUT` (`--max-output`).
+
 Empty variables are ignored; an invalid `SPECTACL_PORT` is a usage error that
 names the variable. A process that launches an agent can export
 `SPECTACL_PORT=4101` once, so the agent runs plain `spectacl eval ...` (useful
@@ -92,12 +95,15 @@ The normalized status set is:
 - `no-source`
 - `unsupported`
 - `read-error`
+- `eval-error`
+- `debugger`
 - `compile-failed`
 - `load-failed`
 - `transport-failed`
 
 Machine-readable coverage in this pass includes:
 
+- `eval`
 - `ping`, `image-info`, `capabilities`
 - `find-definition`, `find-refs`
 - `symbol-info`, `list-package-symbols`, `methods`, `class-info`
@@ -109,6 +115,58 @@ Machine-readable coverage in this pass includes:
 
 Commands outside that set keep their existing text behavior and return an
 explicit `unsupported` envelope under `--format lisp|json`.
+
+### eval envelope
+
+Under `--format lisp|json`, `eval` reads one form in the image (in
+`--package`), evaluates it, and reports each value printed with `prin1` (a
+list, so multiple values stay separate) and everything the form wrote to
+`*standard-output*` and `*error-output*` as `output`:
+
+```json
+{"ok":true,"command":"eval","status":"ok","result":{"values":["3"],"output":""}}
+```
+
+`(values)` gives `"values":[]`. An error the form does not handle stops the
+evaluation and is reported with status `eval-error` and exit code 1, with the
+condition's type, message and the restarts that were available when it was
+signalled; output printed before the error is kept:
+
+```json
+{"ok":false,"command":"eval","status":"eval-error","reason":"error-signalled","message":"boom",
+ "result":{"values":[],"output":"","condition":{"type":"COMMON-LISP:SIMPLE-ERROR","message":"boom",
+ "restarts":[{"name":"SLYNK::RETRY","description":"Retry SLY evaluation request."}, ...]}}}
+```
+
+A form that cannot be read in the image (unknown package, unbalanced
+parentheses) gives status `read-error` with the same `condition` shape. When
+`--max-output` cuts the output or a value, the result also has
+`"truncated":true`. The text format is unchanged: Slynk's own printing of the
+output and then the value.
+
+### Debugger stops and timeouts
+
+If a request makes the image enter the debugger (an unhandled error in text
+`eval`, `break`, `invoke-debugger`, or any other command's remote form),
+spectacl does not wait for a human. It reports the condition, the available
+restarts and the top backtrace frames, invokes the request's abort restart so
+no debugger is left waiting in the image, and exits 1. Under
+`--format lisp|json` this is status `debugger` (reason `debugger-entered`) with
+`condition` (`message`, `type`), `restarts`, `frames` and `"aborted":true`.
+
+Every remote call has a default timeout of 5 minutes (`--timeout-ms <ms>`,
+`SPECTACL_TIMEOUT_MS`; `none` disables it). A timeout ends the command with a
+`transport-failed` / `timeout` result; the evaluation itself may still be
+running in the image.
+
+### Output limits
+
+`eval` (output and each value, separately) and `describe` cut long text to 200
+lines and 20,000 characters by default, keeping the head and the tail around a
+note such as `[... 9800 lines cut; use --max-output all to see everything ...]`.
+`--max-output <n>` sets the limit to `n` lines and `100*n` characters;
+`--max-output all` (or `SPECTACL_MAX_OUTPUT=all`) turns it off. Because output
+and value are cut separately, a long compile log cannot hide the value.
 
 ## Capability Detection
 
@@ -131,6 +189,7 @@ missing ASDF, missing MOP support, or missing Slynk debugger/xref support.
 - `src/main.lisp`: CLI entrypoint
 - `src/source.lisp`: local source scanning and file helpers
 - `src/query.lisp`: query command handlers and symbol-resolution helpers
+- `src/eval.lisp`: `eval`, including the structured eval wrapper
 - `src/structured.lisp`: structured introspection and discovery command handlers
 - `src/recompile.lisp`: recompilation command handlers
 - `src/edit.lisp`: local source editing command handlers
