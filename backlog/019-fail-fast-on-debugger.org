@@ -1,6 +1,6 @@
 #+TITLE: 019 Fail fast when the image enters the debugger
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS:
 :ERGO_ID: MOGZZD
@@ -25,3 +25,13 @@ A command that makes the image enter the debugger fails fast with a useful error
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Decisions
+- Detection is in the transport, so it covers every command: on a =:debug= frame spectacl sends =(swank:throw-to-toplevel)= to that thread (what =q= does in the SLY debugger), skips the abort request's own =:return=, and reports when the original request returns. Status =debugger=, reason =debugger-entered=, exit 1; the result has =condition= (=message=, =type=), =restarts=, the top 10 =frames= and =aborted: true=.
+- In =--format lisp|json=, =eval= catches errors itself (=eval-error=, see 013), so =debugger= shows up there for =break=, =invoke-debugger= and for other commands' remote forms.
+- Default timeout 5 minutes (=--timeout-ms=, =SPECTACL_TIMEOUT_MS=, =none= disables). A timeout does not interrupt the evaluation in the image; this is documented.
+
+* Results
+- =spectacl eval '(error "boom")'= returns in about 0.1 s with the built executable, prints the condition and restarts, exits 1, and leaves no worker thread waiting; covered by unit tests (scripted Slynk frames) and the smoke group =debugger= (time bound, JSON envelope for =break=, no lingering worker threads). Enabling it also exposed the hidden smoke failures fixed in 015.
+  - Path: =src/transport.lisp=
+  - Commit: =7cda482f1ac2e5d29663ce20aa00c4100680f74c= (with 013 and 021); smoke coverage in =21f7e81d6da268d177ce0aae60b8add1993344ac=

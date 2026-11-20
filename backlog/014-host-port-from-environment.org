@@ -1,6 +1,6 @@
 #+TITLE: 014 Read host and port defaults from the environment
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS:
 :ERGO_ID: WORIOW
@@ -24,3 +24,12 @@ A process that launches an agent can point spectacl at the right image once, ins
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Decisions
+- Also read =SPECTACL_TIMEOUT_MS= and =SPECTACL_MAX_OUTPUT= (added by 019 and 021) with the same precedence. Empty variables are ignored; an invalid value is a usage error naming the variable.
+- =dev.lisp= listens on =SPECTACL_PORT= too (=0= picks a free port), which the smoke test uses.
+
+* Results
+- =SPECTACL_HOST=, =SPECTACL_PORT= and =SPECTACL_PACKAGE= set the defaults; precedence built-in default < environment < flag is in =--help=, README and design.md and covered by unit tests. =quickstart= prints the resolved target and where host and port came from; timeout and host-resolution errors now name host and port.
+  - Path: =src/cli.lisp=
+  - Commit: =70d4aa3e52c85a8dbb1b678dd03b7e13f33e67ed=

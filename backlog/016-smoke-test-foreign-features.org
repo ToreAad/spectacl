@@ -1,6 +1,6 @@
 #+TITLE: 016 Smoke-test images with foreign-package features
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS: 015
 :ERGO_ID: 7QKG6K
@@ -21,3 +21,8 @@ Catch transport regressions like the CFFI-FEATURES failure before users do.
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Results
+- New smoke group =foreign-features=: an =eval= pushes a fresh =SPECTACL-FIXTURE-FEATURES::...= symbol onto =*features*= (Slynk then sends =:new-features=), =ping= runs with it present, a second =eval= changes =*features*= during the call, and a further =eval= checks the result. Groups can be run alone with =SPECTACL_SMOKETEST_ONLY=. Verified by running that group with the 82c082d client (fails: "Package SPECTACL-FIXTURE-FEATURES does not exist") and the 47e7788 client (passes). It runs in =nix flake check= with the rest of the smoke test.
+  - Path: =tools/smoketest-client.lisp=
+  - Commit: =21f7e81d6da268d177ce0aae60b8add1993344ac=

@@ -1,6 +1,6 @@
 #+TITLE: 017 Offer a read-only mode without eval and edits
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS:
 :ERGO_ID: AHRJJP
@@ -25,3 +25,13 @@ Let a user give an agent introspection of a live image without handing it arbitr
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Decisions
+- Refused: =eval=, =class-of=, =slots= and =find-source= (they evaluate their form argument), =macroexpand= (macro functions can run arbitrary code), =recompile=, =recompile-file= and the edit commands. Everything else, including the debugger inspection commands, stays allowed: those pass names as strings and never read user text with the Lisp reader in the image (printing results can still run =print-object= methods, which is documented).
+- =SPECTACL_READ_ONLY= is on for any non-empty value except =0=, =false=, =no=, =off=; no flag turns it off.
+- Refusal happens before connecting: status =refused=, reason =read-only=, exit 1; in text mode the message lists the allowed commands.
+
+* Results
+- =--read-only= and =SPECTACL_READ_ONLY=; README lists refused and allowed commands and says it is not a security boundary against anyone who can reach the Slynk port. Unit tests cover every refused command (none reaches the image), the JSON envelope, the variable, and that queries still work; a smoke group checks it live.
+  - Path: =src/cli.lisp=
+  - Commit: =43db0babf88046717853fe58ecac5c4ed40e76b9=

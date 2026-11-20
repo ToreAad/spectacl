@@ -1,6 +1,6 @@
 #+TITLE: 018 Measure command usage before growing the command surface
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DOING
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS:
 :ERGO_ID: CFQR6C
@@ -24,3 +24,12 @@ Base the roadmap on which commands agents and people actually use.
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Decisions
+- The log is JSON Lines, one object per invocation: =time= (UTC), =command= (=null= if the command line did not parse), =status= (the result's status when there is one, else =ok=, =usage-error=, =transport-failed=, =debugger= or =error=), =exit=, =duration-ms= and =format=. Arguments are never logged, since they can hold code. Write failures are ignored so the log never fails a command.
+
+* Results
+- Opt-in usage log with =SPECTACL_USAGE_LOG=, documented in README and tested (one line per call, statuses, nothing written when unset or empty, unwritable path ignored). =quickstart= has an "ask the image before grepping" section pointing at =find-definition=, =find-refs=, =find-variable-refs=, =describe=, =find-source=, =macroexpand= and =system-files=. spectacl-improvements.md has a placeholder for the review.
+  - Path: =src/usage-log.lisp=
+  - Commit: =13da04a495ca93e9e8b887c6d65328b760d73e61=
+- Remaining: collect a few weeks of usage (green-stuff can set =SPECTACL_USAGE_LOG= for its agent; its transcript also records tool calls), then write the review in spectacl-improvements.md. That needs real usage data, so the item stays =DOING=.
