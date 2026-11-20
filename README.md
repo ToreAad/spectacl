@@ -41,6 +41,21 @@ The current first-pass command surface is:
 All symbol-accepting commands support `package:symbol`, `package::symbol`, or
 bare names resolved through `--package` (default `CL-USER`).
 
+## Connection Target
+
+The target image and default package come from, in increasing precedence:
+
+1. built-in defaults: `localhost`, `4005`, `CL-USER`
+2. environment variables: `SPECTACL_HOST`, `SPECTACL_PORT`, `SPECTACL_PACKAGE`
+3. command-line flags: `--host`, `--port`, `--package`
+
+Empty variables are ignored; an invalid `SPECTACL_PORT` is a usage error that
+names the variable. A process that launches an agent can export
+`SPECTACL_PORT=4101` once, so the agent runs plain `spectacl eval ...` (useful
+when its permission checker refuses commands containing `$VARIABLES`).
+`quickstart` prints the resolved target and where each part came from, and
+connection and timeout errors name the host and port they tried.
+
 Edit commands also support preview-only safety flags:
 
 - `--dry-run` reports what would change without writing

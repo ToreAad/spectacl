@@ -29,12 +29,24 @@
     :initform nil
     :reader transport-error-result)))
 
+(defparameter +environment-option-variables+
+  '(("--host" . "SPECTACL_HOST")
+    ("--port" . "SPECTACL_PORT")
+    ("--package" . "SPECTACL_PACKAGE"))
+  "Global options whose default can come from an environment variable.
+Precedence: built-in default < environment variable < command-line flag.")
+
+(defvar *environment-lookup* #'sb-ext:posix-getenv
+  "Function of one argument (a variable name) returning its value or NIL.
+Tests rebind it to supply a fake environment.")
+
 (defstruct cli-context
   (host +default-host+ :type string)
   (port +default-port+ :type integer)
   (package +default-package+ :type string)
   (timeout-ms +default-timeout-ms+ :type (or null integer))
   (format +default-format+ :type keyword)
+  (sources '() :type list)
   (command nil :type (or null string))
   (command-arguments '() :type list))
 
@@ -114,12 +126,15 @@
   (format stream "Usage: spectacl [--host <host>] [--port <port>] [--package <package>] [--timeout-ms <ms>] [--format <format>] <command> [arguments]~%")
   (format stream "~%")
   (format stream "Global options:~%")
-  (format stream "  --host <host>       Slynk/Swank host (default: ~A)~%" +default-host+)
-  (format stream "  --port <port>       Slynk/Swank port (default: ~D)~%" +default-port+)
-  (format stream "  --package <package> Default package for bare symbols (default: ~A)~%" +default-package+)
+  (format stream "  --host <host>       Slynk/Swank host (default: ~A, env SPECTACL_HOST)~%" +default-host+)
+  (format stream "  --port <port>       Slynk/Swank port (default: ~D, env SPECTACL_PORT)~%" +default-port+)
+  (format stream "  --package <package> Default package for bare symbols (default: ~A, env SPECTACL_PACKAGE)~%" +default-package+)
   (format stream "  --timeout-ms <ms>   Remote operation timeout in milliseconds (default: none)~%")
   (format stream "  --format <format>   Output format: text, lisp, or json (default: text)~%")
   (format stream "  -h                  Show this help text~%")
+  (format stream "~%")
+  (format stream "Precedence: built-in default < environment variable < command-line flag.~%")
+  (format stream "Empty environment variables are ignored.~%")
   (format stream "~%")
   (format stream "Commands:~%")
   (if *command-order*
@@ -130,16 +145,35 @@
       (format stream "  No user-facing commands are implemented in this build yet.~%"))
   (finish-output stream))
 
-(defun print-quickstart-startup (stream)
+(defun option-source-label (context option)
+  (let ((source (getf (cli-context-sources context) option :default)))
+    (case source
+      (:default "default")
+      (:flag (format nil "--~(~A~)" option))
+      (t source))))
+
+(defun connection-target-description (context)
+  (format nil "~A:~D (host from ~A, port from ~A)"
+          (cli-context-host context)
+          (cli-context-port context)
+          (option-source-label context :host)
+          (option-source-label context :port)))
+
+(defun print-quickstart-startup (stream &optional context)
   (format stream "spectacl quickstart~%")
   (format stream "Live Common Lisp image CLI. Optimized for shell use and coding agents.~%")
   (format stream "~%")
+  (when context
+    (format stream "Target: ~A~%" (connection-target-description context))
+    (format stream "~%"))
   (format stream "1. START A SLYNK IMAGE~%")
   (format stream "~%")
   (format stream "  Development server in this repo:~%")
   (format stream "    $ task dev~%")
   (format stream "~%")
-  (format stream "  spectacl defaults to localhost:4005. Override with --host / --port when needed.~%")
+  (format stream "  spectacl defaults to localhost:4005. Set SPECTACL_HOST / SPECTACL_PORT~%")
+  (format stream "  (and SPECTACL_PACKAGE) once for a session, or pass --host / --port per call.~%")
+  (format stream "  Flags override the environment, which overrides the built-in defaults.~%")
   (format stream "  Use --timeout-ms to fail slow remote calls instead of waiting indefinitely.~%")
   (format stream "~%")
   (format stream "2. CHECK THE CONNECTION~%")
@@ -201,8 +235,8 @@
   (format stream "  - --format text is human-oriented; --format lisp/json uses the shared machine envelope.~%")
   (finish-output stream))
 
-(defun print-quickstart (&optional (stream *standard-output*))
-  (print-quickstart-startup stream)
+(defun print-quickstart (&optional (stream *standard-output*) context)
+  (print-quickstart-startup stream context)
   (print-quickstart-inspection stream)
   (print-quickstart-debugging stream)
   (print-quickstart-editing stream)
@@ -230,7 +264,7 @@
 
 (defun handle-quickstart-command (context)
   (require-exact-command-arguments context 0 "quickstart")
-  (print-quickstart)
+  (print-quickstart *standard-output* context)
   0)
 
 (defun parse-port (value)
@@ -271,17 +305,43 @@
     (t
      (signal-cli-error "Format must be one of: text, lisp, json"))))
 
+(defun environment-value (name)
+  (let ((value (funcall *environment-lookup* name)))
+    (and value
+         (plusp (length value))
+         value)))
+
+(defun parse-environment-option (option variable value)
+  (handler-case
+      (parse-global-option-value option value)
+    (spectacl-error (condition)
+      (signal-cli-error "Invalid ~A: ~A"
+                        variable
+                        (spectacl-error-message condition)))))
+
+(defun apply-environment-defaults (state)
+  (loop for (option . variable) in +environment-option-variables+
+        for value = (environment-value variable)
+        for value-key = (intern (string-upcase (subseq option 2)) "KEYWORD")
+        when value
+          do (setf (getf state value-key)
+                   (parse-environment-option option variable value))
+             (setf (getf (getf state :sources) value-key) variable))
+  state)
+
 (defun make-cli-parse-state ()
-  (list :host +default-host+
-        :port +default-port+
-        :package +default-package+
-        :timeout-ms +default-timeout-ms+
-        :format +default-format+
-        :seen-host nil
-        :seen-port nil
-        :seen-package nil
-        :seen-timeout-ms nil
-        :seen-format nil))
+  (apply-environment-defaults
+   (list :host +default-host+
+         :port +default-port+
+         :package +default-package+
+         :timeout-ms +default-timeout-ms+
+         :format +default-format+
+         :sources '()
+         :seen-host nil
+         :seen-port nil
+         :seen-package nil
+         :seen-timeout-ms nil
+         :seen-format nil)))
 
 (defun long-option-p (argument)
   (and (> (length argument) 2)
@@ -315,6 +375,7 @@
       (missing-option-value option))
     (setf (getf state value-key)
           (parse-global-option-value option (first arguments)))
+    (setf (getf (getf state :sources) value-key) :flag)
     (rest arguments)))
 
 (defun cli-context-from-parse-state (state command arguments)
@@ -324,6 +385,7 @@
    :package (getf state :package)
    :timeout-ms (getf state :timeout-ms)
    :format (getf state :format)
+   :sources (getf state :sources)
    :command command
    :command-arguments arguments))
 

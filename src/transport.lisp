@@ -41,7 +41,9 @@
                           :port port
                           :timeout-ms timeout-ms
                           :phase phase)
-   "Timed out while waiting for Slynk during ~A after ~D ms"
+   "Timed out while waiting for Slynk at ~A:~D during ~A after ~D ms"
+   host
+   port
    (phase-name phase)
    timeout-ms))
 
@@ -234,16 +236,17 @@
        "Unable to parse Slynk response: ~A"
        condition))))
 
-(defun resolve-host-address (host)
+(defun resolve-host-address (host &optional port)
   (handler-case
       (car (sb-bsd-sockets:host-ent-addresses
             (sb-bsd-sockets:get-host-by-name host)))
     (error (condition)
       (signal-detailed-transport-error
        :host-resolution-failed
-       (make-transport-result :host host :phase :connect)
-       "Failed to resolve host ~A: ~A"
+       (make-transport-result :host host :port port :phase :connect)
+       "Failed to resolve host ~A~@[ (port ~D)~]: ~A"
        host
+       port
        condition))))
 
 (defun make-slynk-stream (socket)
@@ -260,7 +263,7 @@
       (close stream))))
 
 (defun connect-slynk-socket (socket host port)
-  (let ((address (resolve-host-address host)))
+  (let ((address (resolve-host-address host port)))
     (sb-bsd-sockets:socket-connect socket address port)))
 
 (defun signal-slynk-communication-error (host port timeout-ms phase condition)

@@ -37,8 +37,21 @@
           (set symbol original-value)
           (makunbound symbol)))))
 
+(defun fake-environment (&rest bindings)
+  "Return an environment lookup function for BINDINGS, a plist of names and values."
+  (lambda (name)
+    (loop for (key value) on bindings by #'cddr
+          when (string= key name)
+            return value)))
+
+(defmacro with-environment ((&rest bindings) &body body)
+  `(let ((spectacl::*environment-lookup* (fake-environment ,@bindings)))
+     ,@body))
+
 (defun run-tests ()
-  (let ((results (fiveam:run 'spectacl-suite)))
+  ;; Isolate the suite from SPECTACL_* variables in the caller's environment.
+  (let ((results (let ((spectacl::*environment-lookup* (constantly nil)))
+                   (fiveam:run 'spectacl-suite))))
     (fiveam:explain! results)
     (unless (fiveam:results-status results)
       (error "Unit tests failed."))

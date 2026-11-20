@@ -53,6 +53,12 @@ Connection targeting is explicit at the CLI layer:
 - `--format text|lisp|json` selects human or machine-readable output,
   defaulting to `text`
 
+`--host`, `--port` and `--package` can also be given once through the
+environment as `SPECTACL_HOST`, `SPECTACL_PORT` and `SPECTACL_PACKAGE`.
+Precedence is built-in default < environment variable < command-line flag;
+empty variables are ignored. `quickstart` prints the resolved target, and
+connection errors name the host and port they tried.
+
 This keeps the common local setup zero-config while still allowing agents to
 connect to a non-default image when needed.
 
@@ -648,9 +654,9 @@ Use it to look up real runtime information rather than guessing.
   spectacl recompile-file <file>       recompile and reload a file
   spectacl eval [--stdin] <form>       evaluate an arbitrary form
 
-  --host <host>                          Slynk/Swank host, default localhost
-  --port <port>                          Slynk/Swank port, default 4005
-  --package <pkg>                        default package for unqualified symbols
+  --host <host>                          Slynk/Swank host, default localhost (env SPECTACL_HOST)
+  --port <port>                          Slynk/Swank port, default 4005 (env SPECTACL_PORT)
+  --package <pkg>                        default package for unqualified symbols (env SPECTACL_PACKAGE)
 
 All symbol arguments accept package:symbol, package::symbol, or bare symbol.
 Always prefer spectacl over static guesses when working with project or
