@@ -495,81 +495,205 @@
         (when (probe-file path)
           (delete-file path))))))
 
-(assert-cli-success
- "Ping command"
- (smoketest-command-arguments "ping")
- (lambda (stdout)
-   (and (search "Pong from" stdout)
-        (search "implementation:" stdout))))
+(defun run-basic-smoke-test ()
+  (assert-cli-success
+   "Ping command"
+   (smoketest-command-arguments "ping")
+   (lambda (stdout)
+     (and (search "Pong from" stdout)
+          (search "implementation:" stdout))))
 
-(assert-cli-success
- "Image-info command"
- (smoketest-command-arguments "image-info")
- (lambda (stdout)
-   (and (search "Implementation:" stdout)
-        (search "Current directory:" stdout))))
+  (assert-cli-success
+   "Image-info command"
+   (smoketest-command-arguments "image-info")
+   (lambda (stdout)
+     (and (search "Implementation:" stdout)
+          (search "Current directory:" stdout))))
 
-(assert-cli-success
- "Capabilities command"
- (smoketest-command-arguments "capabilities")
- (lambda (stdout)
-   (and (search "file-discovery" stdout)
-        (search "system-discovery" stdout))))
+  (assert-cli-success
+   "Capabilities command"
+   (smoketest-command-arguments "capabilities")
+   (lambda (stdout)
+     (and (search "file-discovery" stdout)
+          (search "system-discovery" stdout))))
 
-(assert-cli-success
- "System-files command"
- (smoketest-command-arguments "system-files" "spectacl")
- (lambda (stdout)
-   (and (search "spectacl.asd" stdout)
-        (search "src/structured.lisp" stdout))))
+  (assert-cli-success
+   "System-files command"
+   (smoketest-command-arguments "system-files" "spectacl")
+   (lambda (stdout)
+     (and (search "spectacl.asd" stdout)
+          (search "src/structured.lisp" stdout))))
 
-(assert-cli-success
- "Eval command"
- (list "--host" *smoketest-host*
-       "--port" (port-string)
-       "eval"
-       "(+ 1 2)")
- (lambda (stdout)
-   (numeric-stdout-prefix-p stdout 3)))
+  (assert-cli-success
+   "Eval command"
+   (list "--host" *smoketest-host*
+         "--port" (port-string)
+         "eval"
+         "(+ 1 2)")
+   (lambda (stdout)
+     (numeric-stdout-prefix-p stdout 3)))
 
-(assert-cli-success
- "Eval stdin command"
- (list "--host" *smoketest-host*
-       "--port" (port-string)
-       "eval"
-       "--stdin")
- (lambda (stdout)
-   (numeric-stdout-prefix-p stdout 7))
- :stdin (format nil "(+ 3 4)~%"))
+  (assert-cli-success
+   "Eval stdin command"
+   (list "--host" *smoketest-host*
+         "--port" (port-string)
+         "eval"
+         "--stdin")
+   (lambda (stdout)
+     (numeric-stdout-prefix-p stdout 7))
+   :stdin (format nil "(+ 3 4)~%"))
 
-(assert-cli-success
- "Signature command"
- (list "--host" *smoketest-host*
-       "--port" (port-string)
-       "signature"
-       "spectacl:main")
- (lambda (stdout)
-   (search "ARGUMENTS" stdout)))
+  (assert-cli-success
+   "Signature command"
+   (list "--host" *smoketest-host*
+         "--port" (port-string)
+         "signature"
+         "spectacl:main")
+   (lambda (stdout)
+     (search "ARGUMENTS" stdout)))
 
-(assert-cli-success
- "Find-definition command"
- (list "--host" *smoketest-host*
-       "--port" (port-string)
-       "find-definition"
-       "spectacl:main")
- (lambda (stdout)
-   (string-contains-all-p stdout
-                          (list "src/main.lisp" ":"))))
+  (assert-cli-success
+   "Find-definition command"
+   (list "--host" *smoketest-host*
+         "--port" (port-string)
+         "find-definition"
+         "spectacl:main")
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            (list "src/main.lisp" ":")))))
 
-(run-risky-fixture-introspection-smoke-test)
-(run-recompile-workflow-smoke-test)
-(run-runtime-introspection-smoke-test)
-(run-edit-workflow-smoke-test)
-(run-fixture-style-edit-workflow-smoke-test)
+(defun assert-cli-exit (label arguments expected-exit-code predicate)
+  "Run ARGUMENTS and check the exit code and STDOUT (machine-readable
+failures are written to stdout)."
+  (multiple-value-bind (exit-code stdout stderr)
+      (capture-cli-run arguments)
+    (unless (= expected-exit-code exit-code)
+      (fail-smoketest "~A exited with ~D instead of ~D, stdout ~S, stderr ~S~%"
+                      label exit-code expected-exit-code stdout stderr))
+    (unless (funcall predicate stdout)
+      (fail-smoketest "~A returned unexpected stdout: ~S~%" label stdout))
+    stdout))
 
-(format t "Smoke test ping/image-info/capabilities/system-files/eval/symbol-info/methods/class-info/class-of/slots/subclasses/macroexpand/find-variable-refs/signature/find-definition/recompile-file/recompile/replace-symbol passed against ~A:~D~%"
-        *smoketest-host*
-        *smoketest-port*)
+(defun run-structured-eval-smoke-test ()
+  (assert-cli-exit
+   "Eval JSON values and output"
+   (smoketest-command-arguments "--format" "json" "eval"
+                                "(progn (princ \"smoke\") (values 1 \"two\"))")
+   0
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("\"status\":\"ok\""
+                              "\"values\":[\"1\",\"\\\"two\\\"\"]"
+                              "\"output\":\"smoke\""))))
+  (assert-cli-exit
+   "Eval JSON error"
+   (smoketest-command-arguments "--format" "json" "eval" "(error \"smoke json boom\")")
+   1
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("\"status\":\"eval-error\""
+                              "\"message\":\"smoke json boom\""
+                              "\"type\":\"COMMON-LISP:SIMPLE-ERROR\""))))
+  (assert-cli-success
+   "Eval output limit"
+   (smoketest-command-arguments "--max-output" "10" "eval"
+                                "(progn (dotimes (i 1000) (print i)) :limited)")
+   (lambda (stdout)
+     (and (search "lines cut" stdout)
+          (search ":LIMITED" stdout)
+          (< (count #\Newline stdout) 20)))))
+
+(defun slynk-worker-count-form ()
+  "(count \"slynk-worker\" (sb-thread:list-all-threads) :key (function sb-thread:thread-name) :test (function equal))")
+
+(defun run-debugger-fail-fast-smoke-test ()
+  (let ((start (get-internal-real-time)))
+    (assert-cli-failure
+     "Eval entering the debugger"
+     (smoketest-command-arguments "eval" "(error \"smoke boom\")")
+     (lambda (stderr)
+       (string-contains-all-p stderr
+                              '("entered the debugger"
+                                "smoke boom"
+                                "[Condition of type SIMPLE-ERROR]"
+                                "Restarts:"))))
+    (let ((seconds (/ (- (get-internal-real-time) start)
+                      internal-time-units-per-second)))
+      (when (> seconds 5)
+        (fail-smoketest "Eval entering the debugger took ~,1F seconds~%" seconds))))
+  (assert-cli-exit
+   "JSON eval entering the debugger"
+   (smoketest-command-arguments "--format" "json" "eval" "(break \"smoke break\")")
+   1
+   (lambda (stdout)
+     (string-contains-all-p stdout
+                            '("\"status\":\"debugger\""
+                              "\"message\":\"smoke break\""
+                              "\"aborted\":true"))))
+  ;; An aborted request leaves no worker thread waiting in the debugger:
+  ;; only the worker serving this eval is left.
+  (assert-temp-function-value "No lingering debugger threads"
+                              (slynk-worker-count-form)
+                              1))
+
+(defun foreign-features-form (feature-name)
+  ;; A fresh name each run, so the push always changes *features*.
+  (setf feature-name (format nil "~A-~A" feature-name (symbol-name (gensym))))
+  (format nil "(progn (unless (find-package \"SPECTACL-FIXTURE-FEATURES\") (make-package \"SPECTACL-FIXTURE-FEATURES\" :use nil)) (pushnew (intern ~S \"SPECTACL-FIXTURE-FEATURES\") *features*) :feature-pushed)"
+          feature-name))
+
+(defun run-foreign-features-smoke-test ()
+  ;; Like CFFI-FEATURES:UNIX: a feature from a package spectacl doesn't
+  ;; have. Changing *features* during a call makes Slynk send :new-features.
+  (assert-cli-success
+   "Eval pushing a foreign-package feature"
+   (smoketest-command-arguments "eval" (foreign-features-form "SMOKE-FEATURE"))
+   (lambda (stdout)
+     (search "FEATURE-PUSHED" stdout)))
+  (assert-cli-success
+   "Ping with a foreign-package feature present"
+   (smoketest-command-arguments "ping")
+   (lambda (stdout)
+     (search "Pong from" stdout)))
+  (assert-cli-success
+   "Eval changing foreign-package features during the call"
+   (smoketest-command-arguments "eval" (foreign-features-form "SMOKE-FEATURE-2"))
+   (lambda (stdout)
+     (search "FEATURE-PUSHED" stdout)))
+  (assert-temp-function-value "Eval after foreign-package features changed"
+                              "(+ 40 2)"
+                              42))
+
+(defparameter *smoke-groups*
+  '(("basic" . run-basic-smoke-test)
+    ("foreign-features" . run-foreign-features-smoke-test)
+    ("structured-eval" . run-structured-eval-smoke-test)
+    ("debugger" . run-debugger-fail-fast-smoke-test)
+    ("risky-fixture" . run-risky-fixture-introspection-smoke-test)
+    ("recompile" . run-recompile-workflow-smoke-test)
+    ("runtime-introspection" . run-runtime-introspection-smoke-test)
+    ("edit" . run-edit-workflow-smoke-test)
+    ("fixture-edit" . run-fixture-style-edit-workflow-smoke-test))
+  "Smoke groups in run order. SPECTACL_SMOKETEST_ONLY=name,name runs a subset.")
+
+(defun selected-smoke-groups ()
+  (let ((only (uiop:getenv "SPECTACL_SMOKETEST_ONLY")))
+    (if (and only (plusp (length only)))
+        (let ((names (uiop:split-string only :separator ",")))
+          (dolist (name names)
+            (unless (assoc name *smoke-groups* :test #'string=)
+              (fail-smoketest "Unknown smoke group ~S~%" name)))
+          (remove-if-not (lambda (group) (member (car group) names :test #'string=))
+                         *smoke-groups*))
+        *smoke-groups*)))
+
+(let ((groups (selected-smoke-groups)))
+  (dolist (group groups)
+    (funcall (cdr group)))
+  (format t "Smoke test groups ~{~A~^, ~} passed against ~A:~D~%"
+          (mapcar #'car groups)
+          *smoketest-host*
+          *smoketest-port*))
 (finish-output)
 
 (sb-ext:exit :code 0 :abort t)

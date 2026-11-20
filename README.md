@@ -348,8 +348,15 @@ Run the live smoke test against a temporary local Slynk server with:
 task smoketest
 ```
 
-The smoke test loads the fixture ASDF system into the temporary Slynk image and
-covers `ping`, `image-info`, `capabilities`, `system-files`, `symbol-info`,
+The smoke test runs in groups (`SPECTACL_SMOKETEST_ONLY=debugger,foreign-features`
+selects some; see `*smoke-groups*` in `tools/smoketest-client.lisp`). It
+pushes a feature from a package spectacl does not have onto `*features*` and
+then runs `ping` and `eval`s that change `*features*` (the CFFI-FEATURES
+regression), checks `eval --format json` values, output and errors,
+`--max-output`, and that an `eval` entering the debugger fails within seconds
+and leaves no worker thread waiting. It loads the fixture ASDF system into the
+temporary Slynk image and covers `ping`, `image-info`, `capabilities`,
+`system-files`, `symbol-info`,
 `methods`, `class-info`, `class-of`, `slots`, `subclasses`, `macroexpand`,
 `find-variable-refs`, `eval`, `signature`, `find-definition`,
 `recompile-file`, `recompile`, and `replace-symbol` including stdin-based
