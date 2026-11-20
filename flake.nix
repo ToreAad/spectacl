@@ -39,26 +39,16 @@
           program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/spectacl";
         };
 
-        # Live smoke test from the repo root: starts dev.lisp (Slynk on 4005)
-        # and runs tools/smoketest-client.lisp against it. Like
-        # tools/smoketest.sh, but with dependencies from nixpkgs, not Qlot.
+        # Live smoke test from the repo root: tools/smoketest-local.sh starts
+        # dev.lisp on a free port and runs tools/smoketest-client.lisp
+        # against it. Like tools/smoketest.sh, but with dependencies from
+        # nixpkgs, not Qlot.
         smoketest = {
           type = "app";
           program = "${pkgs.writeShellApplication {
             name = "spectacl-smoketest";
-            runtimeInputs = [ (devSbcl pkgs) pkgs.coreutils pkgs.gnugrep ];
-            text = ''
-              export CL_SOURCE_REGISTRY="$PWD//"
-              log=$(mktemp)
-              sbcl --noinform --non-interactive --no-userinit --load dev.lisp > "$log" 2>&1 &
-              dev=$!
-              trap 'kill $dev 2>/dev/null || true; rm -f "$log"' EXIT
-              for _ in $(seq 1 120); do
-                grep -q "Slynk listening" "$log" && break
-                sleep 0.5
-              done
-              sbcl --noinform --non-interactive --no-userinit --load tools/smoketest-client.lisp
-            '';
+            runtimeInputs = [ (devSbcl pkgs) pkgs.bash pkgs.coreutils pkgs.gnused ];
+            text = ''exec bash tools/smoketest-local.sh'';
           }}/bin/spectacl-smoketest";
         };
       });
@@ -77,6 +67,9 @@
 
         tests = lispCheck pkgs "tests"
           "sbcl --noinform --non-interactive --no-userinit --load test.lisp";
+
+        # The live smoke test against a temporary Slynk image on loopback.
+        smoketest = lispCheck pkgs "smoketest" "bash tools/smoketest-local.sh";
       });
     };
 }

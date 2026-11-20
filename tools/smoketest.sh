@@ -91,8 +91,8 @@ done
 
 (
     cd "$repo_root"
-    spectacl_SMOKETEST_HOST="$host" \
-    spectacl_SMOKETEST_PORT="$port" \
+    SPECTACL_SMOKETEST_HOST="$host" \
+    SPECTACL_SMOKETEST_PORT="$port" \
         timeout "$client_timeout_seconds" qlot exec sbcl --script tools/smoketest-client.lisp
 ) >"$client_stdout" 2>"$client_stderr" || fail "Smoke-test client failed."
 

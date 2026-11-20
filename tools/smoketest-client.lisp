@@ -2,12 +2,12 @@
 (asdf:load-system "spectacl")
 
 (defparameter *smoketest-host*
-  (or (uiop:getenv "spectacl_SMOKETEST_HOST")
+  (or (uiop:getenv "SPECTACL_SMOKETEST_HOST")
       "localhost"))
 
 (defparameter *smoketest-port*
   (parse-integer
-   (or (uiop:getenv "spectacl_SMOKETEST_PORT")
+   (or (uiop:getenv "SPECTACL_SMOKETEST_PORT")
        "4005")))
 
 (defun port-string ()

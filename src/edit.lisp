@@ -159,7 +159,8 @@
                                                source-file
                                                offset
                                                line
-                                               column)))))
+                                               column
+                                               (source-package-at content start-index))))))
 
 (defun replace-source-form (content start end new-form-text)
   (values (concatenate 'string
@@ -736,14 +737,25 @@
                                        updated-content target-start)
                                  (list target-symbol diff-text))))))))
 
-(defun handle-edit-recompile-response (plan recompile-response)
+(defun restore-original-definition (context plan)
+  "Slynk loads a form even when its compilation failed, so after rolling back
+replace-symbol's file edit, recompile the original form to bring the image
+back in line with the file. Inserted forms cannot be unloaded this way."
+  (when (string= (getf plan :command-name) "replace-symbol")
+    (recompile-response-for-source context
+                                   (getf plan :original-content)
+                                   (getf plan :target-start)
+                                   (getf plan :source-file))))
+
+(defun handle-edit-recompile-response (context plan recompile-response)
   (case (normalize-response-status recompile-response)
     (:ok
      (make-edit-success-result plan recompile-response))
     (:compile-failed
      (when (getf plan :rollback-p)
        (write-source-file-string (getf plan :source-file)
-                                 (getf plan :original-content)))
+                                 (getf plan :original-content))
+       (restore-original-definition context plan))
      (make-edit-compile-failed-result plan
                                       recompile-response
                                       (getf plan :rollback-p)))
@@ -757,7 +769,7 @@
                                          (getf plan :updated-content)
                                          (getf plan :target-start)
                                          (getf plan :source-file))))
-    (handle-edit-recompile-response plan recompile-response)))
+    (handle-edit-recompile-response context plan recompile-response)))
 
 (defun execute-edit-plan (context plan)
   (if (getf plan :preview-p)

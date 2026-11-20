@@ -265,12 +265,18 @@
                                  :duration 0.2
                                  :notes ((:message "undefined function"
                                           :severity :error
-                                          :location "sample.lisp:1"))))))
+                                          :location "sample.lisp:1"))))
+                  ;; Recompiling the original form restores the image.
+                  (list :value '(:status :ok
+                                 :successp t
+                                 :duration 0.1
+                                 :notes ()))))
          (is (= 1 exit-code))
          (is (string= "" stdout))
          (is (search "changes were rolled back" stderr))
          (is (search "error: undefined function (sample.lisp:1)" stderr))
-         (is (= 2 (length forms)))
+         (is (= 3 (length forms)))
+         (is (search "(defun smoke-target () 1)" (third forms)))
          (is (null remaining))
          (is (string= (format nil "(defun smoke-target () 1)~%")
                       (uiop:read-file-string source-path)))

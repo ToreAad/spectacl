@@ -3,7 +3,20 @@
 (defparameter +compilation-severity-order+
   '(:read-error :error :warning :style-warning :note :redefinition))
 
-(defun make-recompile-form (form-text source-file offset line column)
+(defun call-with-buffer-package-form (package-name body-form)
+  "Wrap BODY-FORM so Slynk compiles in PACKAGE-NAME (when it exists in the
+image): compile-string-for-emacs reads the form in *BUFFER-PACKAGE*."
+  (if (null package-name)
+      body-form
+      `(let* ((buffer-package (find-package ,package-name))
+              (buffer-package-symbol (find-symbol "*BUFFER-PACKAGE*" "SLYNK")))
+         (if (and buffer-package buffer-package-symbol)
+             (progv (list buffer-package-symbol) (list buffer-package)
+               ,body-form)
+             ,body-form))))
+
+(defun make-recompile-form (form-text source-file offset line column
+                            &optional package-name)
   (remote-helper-form
    `(labels ((normalize-note (note)
                (let ((record (list :message (getf note :message)
@@ -22,13 +35,18 @@
       (let ((*standard-output* (make-broadcast-stream))
             (*error-output* (make-broadcast-stream))
             (*trace-output* (make-broadcast-stream)))
-        (let ((result (call-remote "SLYNK"
-                                   "COMPILE-STRING-FOR-EMACS"
-                                   ,form-text
-                                   nil
-                                   '((:position ,offset) (:line ,line ,column))
-                                   ,source-file
-                                   nil)))
+        ;; A buffer name makes Slynk record the definition as
+        ;; (:buffer-and-file buffer file) at (:offset position start);
+        ;; without one it records the position of the file's first form.
+        (let ((result ,(call-with-buffer-package-form
+                        package-name
+                        `(call-remote "SLYNK"
+                                      "COMPILE-STRING-FOR-EMACS"
+                                      ,form-text
+                                      ,source-file
+                                      '((:position ,offset) (:line ,line ,column))
+                                      ,source-file
+                                      nil))))
           (normalize-result result
                             (if (third result)
                                 :ok
@@ -228,7 +246,7 @@
 (defun recompile-target-symbol-result (context target)
   (multiple-value-bind (source-file offset line column content start end form-text)
       (source-form-data-at-location (getf target :location))
-    (declare (ignore content start end))
+    (declare (ignore end))
     (make-recompile-operation-result
      "recompile"
      (getf target :symbol)
@@ -237,7 +255,8 @@
                                               source-file
                                               offset
                                               line
-                                              column))
+                                              column
+                                              (source-package-at content start)))
      (format nil "Recompiled ~A" (getf target :symbol))
      (format nil "Compilation failed for ~A" (getf target :symbol)))))
 

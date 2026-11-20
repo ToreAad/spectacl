@@ -82,8 +82,8 @@ try {
 
     Wait-ForTcpPort -HostName $HostName -Port $Port -TimeoutSeconds $StartupTimeoutSeconds
 
-    $env:spectacl_SMOKETEST_HOST = $HostName
-    $env:spectacl_SMOKETEST_PORT = [string]$Port
+    $env:SPECTACL_SMOKETEST_HOST = $HostName
+    $env:SPECTACL_SMOKETEST_PORT = [string]$Port
 
     $clientCommand = ". .\tools\qlot.ps1; qlot exec sbcl --script tools\smoketest-client.lisp"
     $stdoutPath = [System.IO.Path]::GetTempFileName()
@@ -148,8 +148,8 @@ catch {
     exit 1
 }
 finally {
-    Remove-Item Env:\spectacl_SMOKETEST_HOST -ErrorAction SilentlyContinue
-    Remove-Item Env:\spectacl_SMOKETEST_PORT -ErrorAction SilentlyContinue
+    Remove-Item Env:\SPECTACL_SMOKETEST_HOST -ErrorAction SilentlyContinue
+    Remove-Item Env:\SPECTACL_SMOKETEST_PORT -ErrorAction SilentlyContinue
 
     if ($null -ne $clientProcess) {
         Stop-ProcessTree -Process $clientProcess

@@ -116,9 +116,12 @@
 
 (defun structured-specializer-helper-definitions ()
   '((bare-symbol-name (thing)
-      (etypecase thing
+      ;; Writers can be (SETF NAME) function names.
+      (typecase thing
         (symbol (symbol-name thing))
-        (string thing)))
+        (string thing)
+        (cons (format nil "(~{~A~^ ~})" (mapcar #'bare-symbol-name thing)))
+        (t (princ-to-string thing))))
     (class-name-string (class)
       (let ((name (ignore-errors
                     (call-mop-function "CLASS-NAME" class))))
@@ -302,7 +305,7 @@
                                     (:binds :bind)
                                     (t kind))
                             :name (first row)
-                            :source (second row)))
+                            :source (location-source (second row))))
                     rows))))))
 
 (defun structured-helper-definitions ()
@@ -579,18 +582,9 @@
                    (setf records (nconc records rows)))))
            (if unsupported-p
                '(:status :xref-not-implemented)
+               ;; Sorted locally, after source locations are normalized.
                (list :status :ok
-                     :records
-                     (sort (remove-duplicates records :test #'equal)
-                           #'string<
-                            :key (lambda (record)
-                                   (format nil "~A|~A|~A"
-                                           (symbol-name (getf record :kind))
-                                           (getf record :name)
-                                           (or (source-location-text
-                                                (normalize-source-location
-                                                 (getf record :source)))
-                                              ""))))))))))))
+                     :records (remove-duplicates records :test #'equal)))))))))
 
 (defun make-list-packages-form ()
   (make-structured-query-form
@@ -803,8 +797,15 @@
             files)))))
 
 (defun system-file-records-form ()
+  ;; The system's own component pathname is its directory, so add its
+  ;; definition file (.asd) explicitly: agents editing a system need it.
   '(let* ((seen-components (make-hash-table :test #'eq))
-          (file-names (collect-component-files system seen-components '())))
+          (file-names (collect-component-files system seen-components '()))
+          (source-file (pathname-file-text
+                        (ignore-errors
+                          (call-runtime-function "ASDF" "SYSTEM-SOURCE-FILE" system)))))
+    (when source-file
+      (push source-file file-names))
     (mapcar (lambda (file-name)
               (list :file file-name))
             (sort (remove-duplicates file-names :test #'string=)
@@ -1428,6 +1429,16 @@
     (t
      (emit-text (getf result :message)))))
 
+(defun variable-ref-record-sort-key (record)
+  (format nil "~A|~A|~A"
+          (let ((kind (getf record :kind)))
+            (if (symbolp kind) (symbol-name kind) kind))
+          (getf record :name)
+          (or (source-location-text (getf record :source)) "")))
+
+(defun sort-variable-ref-records (records)
+  (sort (copy-list records) #'string< :key #'variable-ref-record-sort-key))
+
 (defun find-variable-refs-command-result (symbol-name mode response)
   (case (normalize-response-status response)
     (:ok
@@ -1436,8 +1447,9 @@
       :ok
       :result (list :symbol symbol-name
                     :mode mode
-                    :records (normalize-structured-records
-                              (getf response :records)))))
+                    :records (sort-variable-ref-records
+                              (normalize-structured-records
+                               (getf response :records))))))
     (:symbol-not-found
      (make-command-result
       "find-variable-refs"

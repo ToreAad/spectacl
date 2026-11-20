@@ -41,6 +41,10 @@ The current first-pass command surface is:
 All symbol-accepting commands support `package:symbol`, `package::symbol`, or
 bare names resolved through `--package` (default `CL-USER`).
 
+`system-files <system>` lists the system definition file (`.asd`, from
+`asdf:system-source-file`) followed by the component files, so an agent that
+adds a file to a system finds the `.asd` to edit.
+
 ## Connection Target
 
 The target image and default package come from, in increasing precedence:
@@ -63,7 +67,13 @@ Edit commands also support preview-only safety flags:
 
 - `--dry-run` reports what would change without writing
 - `--diff` is a preview-only unified diff
-- `--rollback-on-compile-failure` is opt-in and only valid with `--recompile`
+- `--rollback-on-compile-failure` is opt-in and only valid with `--recompile`.
+  Slynk loads a form even when its compilation failed, so after restoring the
+  file `replace-symbol` also recompiles the original form; a failed
+  `insert-before`/`insert-after` form stays loaded in the image
+- `--recompile` compiles the form in the package of the file's preceding
+  `(in-package ...)` and records its real position, so `find-definition`
+  keeps pointing at it
 - `--stdin` reads exactly one top-level form from standard input for `eval` and edit commands
 
 ## Output Formats
@@ -202,7 +212,8 @@ missing ASDF, missing MOP support, or missing Slynk debugger/xref support.
 - `tests/`: unit tests
 - `tests/fixtures/risky-live-image/`: ASDF fixture project used by unit and smoke coverage
 - `tools/smoketest.ps1`: Windows live smoke harness
-- `tools/smoketest.sh`: Linux live smoke harness
+- `tools/smoketest.sh`: Linux live smoke harness (Qlot)
+- `tools/smoketest-local.sh`: smoke harness with the `sbcl` on `PATH`, used by Nix
 - `tools/smoketest-client.lisp`: smoke client executed against a live image
 
 ## Prerequisites
@@ -237,12 +248,15 @@ dependencies come from nixpkgs.
 nix build                 # ./result/bin/spectacl
 nix run . -- --help       # run without installing
 nix develop               # sbcl with fiveam and slynk, plus go-task
-nix flake check           # builds the executable and runs the unit tests
-nix run .#smoketest       # live smoke test against dev.lisp on port 4005
+nix flake check           # builds the executable, runs the unit tests and the smoke test
+nix run .#smoketest       # live smoke test against dev.lisp on a free port
 ```
 
 Inside `nix develop`, the Lisp entry points work without Qlot:
-`sbcl --load dev.lisp`, `sbcl --load test.lisp`, `sbcl --load build.lisp`.
+`sbcl --load dev.lisp`, `sbcl --load test.lisp`, `sbcl --load build.lisp`,
+and `bash tools/smoketest-local.sh` (the smoke test the flake app and check
+run). `dev.lisp` listens on `SPECTACL_PORT` (default 4005; `0` picks a free
+port and prints it).
 
 Other flakes can use `packages.<system>.default` or `overlays.default`.
 
@@ -339,8 +353,10 @@ covers `ping`, `image-info`, `capabilities`, `system-files`, `symbol-info`,
 `methods`, `class-info`, `class-of`, `slots`, `subclasses`, `macroexpand`,
 `find-variable-refs`, `eval`, `signature`, `find-definition`,
 `recompile-file`, `recompile`, and `replace-symbol` including stdin-based
-replacement and rollback-on-compile-failure. If port `4005` is already occupied,
-the smoke harness will stop rather than reusing the existing listener.
+replacement and rollback-on-compile-failure. With `task smoketest`, if port
+`4005` is already occupied the smoke harness stops rather than reusing the
+existing listener; the Nix smoke test (`nix run .#smoketest`, `nix flake
+check`) starts its image on a free port instead.
 
 Debugger and low-level transport coverage is intentionally split. Deterministic
 debugger states such as no active debugger, missing sessions, frame source

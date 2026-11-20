@@ -136,8 +136,15 @@
       (cond
         ((and (consp position) (eq (first position) :position))
          (second position))
+        ;; (:offset base relative), e.g. for definitions compiled from a
+        ;; string with a buffer name: base is the string's position.
+        ((and (consp position) (eq (first position) :offset))
+         (and (integerp (second position))
+              (+ (second position)
+                 (if (integerp (third position)) (third position) 0))))
         ((listp position)
-         (second (assoc :position position)))
+         (second (find :position position
+                       :key (lambda (entry) (and (consp entry) (first entry))))))
         (t
          nil)))))
 

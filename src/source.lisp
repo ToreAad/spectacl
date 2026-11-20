@@ -544,3 +544,36 @@
         (if start-index
             (enrich-source-location location)
             location)))))
+
+(defun in-package-designator-name (text start)
+  "Return the package name designated right after START in TEXT, e.g. for
+#:foo, :foo, \"FOO\" or foo, upcased unless it was a string."
+  (let* ((begin (position-if-not (lambda (character)
+                                   (member character '(#\Space #\Tab #\Newline #\Return)))
+                                 text :start start))
+         (end (and begin
+                   (position-if (lambda (character)
+                                  (member character '(#\Space #\Tab #\Newline #\Return #\))))
+                                text :start begin))))
+    (when (and begin end (< begin end))
+      (let ((token (subseq text begin end)))
+        (cond
+          ((and (> (length token) 1) (char= (char token 0) #\"))
+           (string-trim "\"" token))
+          ((and (> (length token) 2) (string= "#:" token :end2 2))
+           (string-upcase (subseq token 2)))
+          ((and (> (length token) 1) (char= (char token 0) #\:))
+           (string-upcase (subseq token 1)))
+          (t
+           (string-upcase token)))))))
+
+(defun source-package-at (content index)
+  "Name of the package of the last top-level (in-package ...) form that
+starts a line before INDEX in CONTENT, or NIL."
+  (loop with marker = "(in-package"
+        for position = (search marker content :test #'char-equal :end2 index :from-end t)
+          then (search marker content :test #'char-equal :end2 position :from-end t)
+        while position
+        when (or (zerop position)
+                 (member (char content (1- position)) '(#\Newline #\Return)))
+          return (in-package-designator-name content (+ position (length marker)))))
