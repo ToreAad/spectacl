@@ -1,7 +1,9 @@
 (in-package #:spectacl)
 
-;;; eval: text output relays Slynk's own echo; --format lisp|json wraps the
-;;; form so the image reports values, printed output and errors separately.
+;;; eval: every format wraps the form so the image reports values (printed
+;;; with prin1) and printed output separately. Under --format lisp|json the
+;;; wrapper also catches errors; in text an error enters the debugger, which
+;;; the transport reports with a backtrace (see read-slynk-response).
 
 (defun remote-eval-helper-definitions ()
   '((qualified-name (symbol)
@@ -43,7 +45,29 @@
            (*package* (find-package "KEYWORD")))
        (prin1-to-string plist)))))
 
-(defun remote-eval-body-form (form-text)
+(defun remote-eval-read-form (form-text catch-errors)
+  (if catch-errors
+      `(handler-case (read-from-string ,form-text)
+         (error (condition)
+           (setf eval-status :read-error
+                 eval-condition (describe-condition condition))
+           (return-from evaluate)))
+      `(read-from-string ,form-text)))
+
+(defun remote-eval-values-form (catch-errors)
+  (let ((evaluate '(setf eval-values
+                    (mapcar #'safe-prin1
+                     (multiple-value-list (eval eval-form))))))
+    (if catch-errors
+        `(handler-bind ((error
+                          (lambda (condition)
+                            (setf eval-status :eval-error
+                                  eval-condition (describe-condition condition))
+                            (return-from evaluate))))
+           ,evaluate)
+        evaluate)))
+
+(defun remote-eval-body-form (form-text catch-errors)
   `(let ((eval-output (make-string-output-stream))
          (eval-status :ok)
          (eval-values '())
@@ -51,43 +75,35 @@
      (block evaluate
        (let ((*standard-output* eval-output)
              (*error-output* eval-output))
-         (let ((eval-form
-                 (handler-case (read-from-string ,form-text)
-                   (error (condition)
-                     (setf eval-status :read-error
-                           eval-condition (describe-condition condition))
-                     (return-from evaluate)))))
-           (handler-bind ((error
-                            (lambda (condition)
-                              (setf eval-status :eval-error
-                                    eval-condition (describe-condition condition))
-                              (return-from evaluate))))
-             (setf eval-values
-                   (mapcar #'safe-prin1
-                           (multiple-value-list (eval eval-form))))))))
+         (let ((eval-form ,(remote-eval-read-form form-text catch-errors)))
+           ,(remote-eval-values-form catch-errors))))
      ;; A list around the string: Slynk's echo elides long top-level strings.
      (list (encode-result (list :status eval-status
                                 :values eval-values
                                 :output (get-output-stream-string eval-output)
                                 :condition eval-condition)))))
 
-(defun make-structured-eval-form (form-text)
+(defun make-structured-eval-form (form-text &key (catch-errors t))
   "Return the text of a form that evaluates FORM-TEXT in the image and
 returns a one-element list holding a printed plist with :status, :values,
 :output and :condition. Symbols are printed package-qualified, so the form reads the
-same whatever the request's package."
+same whatever the request's package. Unless CATCH-ERRORS, an error reading
+or evaluating FORM-TEXT is left to the debugger."
   (let ((*package* (find-package "KEYWORD")))
     (prin1-to-string
      (sanitize-remote-form
       `(labels ,(remote-eval-helper-definitions)
-         ,(remote-eval-body-form form-text))))))
+         ,(remote-eval-body-form form-text catch-errors))))))
 
 (defun first-or-self (value)
   (if (consp value) (first value) value))
 
-(defun execute-structured-eval (context form-text)
+(defun execute-structured-eval (context form-text &key (catch-errors t))
   (let ((encoded (first-or-self
-                  (execute-query-form context (make-structured-eval-form form-text)))))
+                  (execute-query-form context
+                                      (make-structured-eval-form
+                                       form-text
+                                       :catch-errors catch-errors)))))
     (unless (stringp encoded)
       (signal-detailed-transport-error
        :protocol-parse-failed
@@ -189,20 +205,24 @@ same whatever the request's package."
                     :package-name (cli-context-package context)))
         inline-form)))
 
-(defun emit-eval-text (context output value)
-  ;; Output and value are cut separately, so a long compile log can't hide
-  ;; the value.
-  (emit-text (context-cut-text context output))
-  (emit-text (context-cut-text context value)))
+(defun eval-values-text (printed-values)
+  "One value per line, like the REPL; Slynk's \"; No value\" for none."
+  (if printed-values
+      (format nil "~{~A~^~%~}" printed-values)
+      "; No value"))
 
 (defun handle-text-eval-command (context form)
-  (multiple-value-bind (output value)
-      (eval-with-slynk (cli-context-host context)
-                       (cli-context-port context)
-                       form
-                       :package-name (cli-context-package context)
-                       :timeout-ms (cli-context-timeout-ms context))
-    (emit-eval-text context output value)))
+  ;; The values come from the same wrapper as --format lisp|json, so Slynk's
+  ;; echo (which elides strings over 200 characters) is never involved and
+  ;; --max-output is the only cut. Output and values are cut separately, so
+  ;; a long compile log can't hide the value.
+  (let ((response (cut-eval-response
+                   context
+                   (execute-structured-eval context form :catch-errors nil))))
+    (unless (eq (getf response :status) :ok)
+      (signal-runtime-error "Unexpected eval response: ~S" response))
+    (emit-text (getf response :output))
+    (emit-text (eval-values-text (getf response :values)))))
 
 (defun handle-eval-command (context)
   (let ((form (eval-command-form-text context)))

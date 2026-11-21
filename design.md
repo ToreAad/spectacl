@@ -273,19 +273,22 @@ $ spectacl eval "(mapcar #'symbol-name (list 'foo 'bar))"
 $ printf "(+ 1 2)\n" | spectacl eval --stdin
 ```
 
-Text output is Slynk's: what the form printed, then the echoed value. Under
-`--format lisp|json` the form is read and evaluated inside a wrapper in the
-image, and the result reports `values` (each printed with `prin1`) and
-`output` (standard and error output) separately:
+The form is read and evaluated inside a wrapper in the image, which reports
+`values` (each printed with `prin1`) and `output` (standard and error output)
+separately. Text output prints the output, then each value on its own line
+(`; No value` for none); `--format lisp|json` return the envelope:
 
 ```lisp
 (:ok t :command "eval" :status :ok :result (:values ("3") :output ""))
 ```
 
-An unhandled error gives `:eval-error` with
+Under `--format lisp|json` an unhandled error gives `:eval-error` with
 `:condition (:type "COMMON-LISP:SIMPLE-ERROR" :message "boom" :restarts (...))`;
-a form that does not read gives `:read-error`. Output and each value are cut
-by `--max-output`, adding `:truncated t`.
+a form that does not read gives `:read-error`. In text the wrapper catches
+nothing, so such errors enter the debugger (see Response Parsing). Output and
+each value are cut by `--max-output`, in machine formats adding
+`:truncated t`. Slynk's echo of the value, which elides strings over 200
+characters, is not used.
 
 #### `list-symbols <file>`
 
@@ -638,8 +641,9 @@ deterministic to parse. In particular:
 ### Response Parsing
 
 The raw Slynk response is scanned for `:return (:ok "output" "value")` with
-the request's id. In text `eval` the output and value strings are printed to
-stdout one after the other, each cut by `--max-output`. A `:debug` frame
+the request's id. Its value is the printed result of the remote form, read
+back by spectacl (`eval` wraps its form, see above; the output and values are
+printed to stdout one after the other, each cut by `--max-output`). A `:debug` frame
 makes spectacl send an abort request for that thread and then report the
 stop when the request's `:return` arrives. Other frames (`:write-string`,
 `:new-features`, returns for the abort request) are skipped. This is

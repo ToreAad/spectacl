@@ -2,14 +2,6 @@
 
 (in-suite eval-suite)
 
-(defun local-structured-eval-stub (host port form &key package-name)
-  "Evaluate the remote eval wrapper FORM locally, as the image would, and
-return its value printed like Slynk's echo."
-  (declare (ignore host port))
-  (let ((*package* (or (find-package (or package-name "CL-USER"))
-                       (find-package "CL-USER"))))
-    (values "" (prin1-to-string (eval (read-from-string form))) '())))
-
 (defun run-structured-eval (arguments &key (stdin nil stdin-p))
   (if stdin-p
       (call-main-with-stub arguments #'local-structured-eval-stub :stdin stdin)
@@ -113,14 +105,56 @@ return its value printed like Slynk's echo."
 
 (test eval-text-separates-output-from-value
   (multiple-value-bind (exit-code stdout stderr)
-      (call-main-with-stub
-       '("eval" "(progn (princ \"hi\") 3)")
-       (lambda (host port form &key package-name)
-         (declare (ignore host port form package-name))
-         (values "hi" "3" '())))
+      (run-structured-eval '("eval" "(progn (princ \"hi\") 3)"))
     (is (= 0 exit-code))
     (is (string= (format nil "hi~%3~%") stdout))
     (is (string= "" stderr))))
+
+(test eval-text-prints-long-strings-in-full
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-structured-eval '("eval" "(make-string 400 :initial-element #\\a)"))
+    (is (= 0 exit-code))
+    (is (string= (format nil "\"~A\"~%" (make-string 400 :initial-element #\a))
+                 stdout))
+    (is-false (search "elided" stdout))
+    (is (string= "" stderr))))
+
+(test eval-text-cuts-long-strings-with-max-output
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-structured-eval
+       '("--max-output" "2" "eval" "(make-string 400 :initial-element #\\a)"))
+    (declare (ignore stderr))
+    (is (= 0 exit-code))
+    (is (search "[... 202 characters cut; use --max-output all to see everything ...]"
+                stdout))))
+
+(test eval-text-prints-one-value-per-line
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-structured-eval '("eval" "(values 1 \"two\" :three)"))
+    (declare (ignore stderr))
+    (is (= 0 exit-code))
+    (is (string= (format nil "1~%\"two\"~%:THREE~%") stdout)))
+  (multiple-value-bind (exit-code stdout stderr)
+      (run-structured-eval '("eval" "(values)"))
+    (declare (ignore stderr))
+    (is (= 0 exit-code))
+    (is (string= (format nil "; No value~%") stdout))))
+
+(test eval-text-and-json-agree-on-values
+  (let ((form "(values (make-string 300 :initial-element #\\b) '(1 2 3) 4.5)"))
+    (let ((text (nth-value 1 (run-structured-eval (list "eval" form))))
+          (envelope (read-from-string
+                     (nth-value 1 (run-structured-eval (list "--format" "lisp" "eval" form))))))
+      (is (string= (format nil "~{~A~%~}" (getf (getf envelope :result) :values))
+                   text)))))
+
+(test eval-text-leaves-errors-to-the-debugger
+  (let ((form (spectacl::make-structured-eval-form "(error \"boom\")"
+                                                   :catch-errors nil)))
+    (is-false (search "HANDLER-BIND" form))
+    (is (typep (handler-case (eval (read-from-string form))
+                 (error (condition) condition))
+               'simple-error))))
 
 (defun numbered-lines (count)
   (with-output-to-string (stream)
@@ -163,14 +197,12 @@ return its value printed like Slynk's echo."
                 (spectacl::parse-cli-arguments '("--max-output" "0" "eval" "1"))))
              'spectacl::spectacl-error)))
 
-(defun ten-thousand-line-stub (host port form &key package-name)
-  (declare (ignore host port form package-name))
-  (values (numbered-lines 10000) "42" '()))
+(defparameter +ten-thousand-lines-form+
+  "(progn (loop for i from 1 to 10000 do (format t \"line ~D~%\" i)) 42)")
 
 (test eval-text-cuts-long-output-but-keeps-value
   (multiple-value-bind (exit-code stdout stderr)
-      (call-main-with-stub '("eval" "(dotimes (i 10000) (print i))")
-                           #'ten-thousand-line-stub)
+      (run-structured-eval (list "eval" +ten-thousand-lines-form+))
     (is (= 0 exit-code))
     (is (string= "" stderr))
     (is (search "[... 9800 lines cut; use --max-output all to see everything ...]" stdout))
@@ -181,8 +213,7 @@ return its value printed like Slynk's echo."
 
 (test eval-text-max-output-all-keeps-everything
   (multiple-value-bind (exit-code stdout stderr)
-      (call-main-with-stub '("--max-output" "all" "eval" "(dotimes (i 10000) (print i))")
-                           #'ten-thousand-line-stub)
+      (run-structured-eval (list "--max-output" "all" "eval" +ten-thousand-lines-form+))
     (declare (ignore stderr))
     (is (= 0 exit-code))
     (is-false (search "lines cut" stdout))

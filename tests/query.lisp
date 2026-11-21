@@ -407,10 +407,8 @@
 (test eval-command-prints-output-and-value
   (multiple-value-bind (exit-code stdout stderr)
       (call-main-with-stub
-       '("eval" "(+ 1 2)")
-       (lambda (host port form &key package-name)
-         (declare (ignore host port form package-name))
-         (values (format nil "trace~%") "3" '())))
+       '("eval" "(progn (format t \"trace~%\") (+ 1 2))")
+       #'local-structured-eval-stub)
     (is (= 0 exit-code))
     (is (string= (format nil "trace~%3~%") stdout))
     (is (string= "" stderr))))
@@ -421,14 +419,13 @@
         (call-main-with-stub
          '("eval" "--stdin")
          (lambda (host port form &key package-name)
-           (declare (ignore host port package-name))
            (setf captured-form form)
-           (values "" "42" '()))
+           (local-structured-eval-stub host port form :package-name package-name))
          :stdin (format nil "  (+ 19 23)~%"))
       (is (= 0 exit-code))
       (is (string= (format nil "42~%") stdout))
       (is (string= "" stderr))
-      (is (string= "(+ 19 23)" captured-form)))))
+      (is (search (prin1-to-string "(+ 19 23)") captured-form)))))
 
 (test eval-command-stdin-and-inline-form-is-usage-error
   (multiple-value-bind (exit-code stdout stderr)

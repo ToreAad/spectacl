@@ -595,6 +595,18 @@ failures are written to stdout)."
                               "\"message\":\"smoke json boom\""
                               "\"type\":\"COMMON-LISP:SIMPLE-ERROR\""))))
   (assert-cli-success
+   "Text eval long string"
+   (smoketest-command-arguments "eval" "(make-string 400 :initial-element #\\a)")
+   (lambda (stdout)
+     (and (search (make-string 400 :initial-element #\a) stdout)
+          (not (search "elided" stdout)))))
+  (assert-cli-success
+   "Text eval long string cut by --max-output"
+   (smoketest-command-arguments "--max-output" "2" "eval"
+                                "(make-string 400 :initial-element #\\a)")
+   (lambda (stdout)
+     (search "characters cut; use --max-output all" stdout)))
+  (assert-cli-success
    "Eval output limit"
    (smoketest-command-arguments "--max-output" "10" "eval"
                                 "(progn (dotimes (i 1000) (print i)) :limited)")

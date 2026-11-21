@@ -12,6 +12,14 @@
               (get-output-stream-string stdout)
               (get-output-stream-string stderr)))))
 
+(defun local-structured-eval-stub (host port form &key package-name)
+  "Evaluate the remote eval wrapper FORM locally, as the image would, and
+return its value printed like Slynk's echo."
+  (declare (ignore host port))
+  (let ((*package* (or (find-package (or package-name "CL-USER"))
+                       (find-package "CL-USER"))))
+    (values "" (prin1-to-string (eval (read-from-string form))) '())))
+
 (defun capture-spectacl-error (thunk)
   (handler-case
       (progn
