@@ -9,9 +9,12 @@
                (:file "src/source")
                (:file "src/output")
                (:file "src/query")
+               (:file "src/eval")
                (:file "src/structured")
+               (:file "src/find-source")
                (:file "src/recompile")
                (:file "src/edit")
+               (:file "src/usage-log")
                (:file "src/main")))
 
 (asdf:defsystem "spectacl/tests"
@@ -22,7 +25,10 @@
                (:file "tests/cli")
                (:file "tests/transport")
                (:file "tests/query")
+               (:file "tests/eval")
+               (:file "tests/read-only")
                (:file "tests/recompile")
+               (:file "tests/find-source")
                (:file "tests/fixtures")
                (:file "tests/structured")
                (:file "tests/edit")

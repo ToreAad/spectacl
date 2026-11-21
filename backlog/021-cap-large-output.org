@@ -1,6 +1,6 @@
 #+TITLE: 021 Cap and summarize large command output
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS:
 :ERGO_ID: H2IILA
@@ -24,3 +24,12 @@ Keep a single command from flooding an agent's context.
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Decisions
+- =--max-output <n|all>= is a global option (also =SPECTACL_MAX_OUTPUT=): =n= lines and =100*n= characters per text block, default 200 (so 200 lines or 20,000 characters). Cutting keeps the head and the tail around a note "[... N lines cut; use --max-output all to see everything ...]" (ASCII, so it prints in any locale).
+- Applied to =eval= (output and each value cut separately, in every format; machine formats add =truncated: true=) and to =describe=, the other command that relays arbitrary text from the image.
+
+* Results
+- An =eval= printing 10k lines returns about 200 lines plus the value; =--max-output all= returns everything. Documented in README, design.md and =--help=; unit tests cover cutting, the flag, text and JSON eval; the smoke test checks a cut live.
+  - Path: =src/output.lisp=, =src/eval.lisp=
+  - Commit: =7cda482f1ac2e5d29663ce20aa00c4100680f74c= (with 013 and 019)

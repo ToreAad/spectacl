@@ -1,6 +1,6 @@
 #+TITLE: 013 Support structured output for eval
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS:
 :ERGO_ID: MTR7UZ
@@ -26,3 +26,15 @@ Scripts and agents get =eval= results without parsing REPL-style text.
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Decisions
+- No one could be asked, so these choices were made conservatively:
+  - Only =--format lisp|json= use the new eval wrapper; the text format still relays Slynk's own output and echoed value (as the scope asks), now printed on separate lines.
+  - Envelope: =result= has =values= (each value printed with =prin1=, a list even for one value, =[]= for =(values)=) and =output= (everything written to =*standard-output*= and =*error-output*=).
+  - An unhandled =error= stops the evaluation (a =handler-bind= in the wrapper, so errors the form handles itself are unaffected) and gives status =eval-error=, reason =error-signalled=, exit 1, with =condition= (=type= package-qualified, =message=, =restarts= available when it was signalled). A form that does not read in the image gives =read-error= with the same shape.
+  - The wrapper returns its printed plist inside a list, because Slynk's echo elides top-level strings longer than 200 characters.
+
+* Results
+- =eval --format lisp|json= returns =values=, =output= and, on failure, =condition=; documented in README ("eval envelope") and design.md; unit tests cover single and multiple values, printed output, signalled errors with restarts, read errors and stdin; the smoke test checks values, output and an error live.
+  - Path: =src/eval.lisp=
+  - Commit: =7cda482f1ac2e5d29663ce20aa00c4100680f74c= (together with 019 and 021, which share the eval code)

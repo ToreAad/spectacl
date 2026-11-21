@@ -136,8 +136,15 @@
       (cond
         ((and (consp position) (eq (first position) :position))
          (second position))
+        ;; (:offset base relative), e.g. for definitions compiled from a
+        ;; string with a buffer name: base is the string's position.
+        ((and (consp position) (eq (first position) :offset))
+         (and (integerp (second position))
+              (+ (second position)
+                 (if (integerp (third position)) (third position) 0))))
         ((listp position)
-         (second (assoc :position position)))
+         (second (find :position position
+                       :key (lambda (entry) (and (consp entry) (first entry))))))
         (t
          nil)))))
 
@@ -1030,7 +1037,7 @@
                                                            (cli-context-package context)))))
     (case (normalize-response-status response)
       (:ok
-       (emit-text (getf response :text)))
+       (emit-text (context-cut-text context (getf response :text))))
       (:symbol-not-found
        (emit-text "Symbol not found"))
       (t
@@ -1151,54 +1158,6 @@
                           (make-debugger-condition-info-form session-id)))
      #'emit-debugger-condition-info-text)))
 
-(defun parse-eval-command-arguments (context)
-  (let ((arguments (copy-list (cli-context-command-arguments context)))
-        (stdin-p nil)
-        (form-text nil)
-        (synopsis "eval [--stdin] <form>"))
-    (loop while arguments
-          for argument = (pop arguments)
-          do (cond
-               ((string= argument "--stdin")
-                (when stdin-p
-                  (signal-cli-error "Duplicate option: --stdin~%Usage: spectacl ~A"
-                                    synopsis))
-                (setf stdin-p t))
-               ((and (> (length argument) 2)
-                     (char= (char argument 0) #\-)
-                     (char= (char argument 1) #\-))
-                (signal-cli-error "Unknown option: ~A~%Usage: spectacl ~A"
-                                  argument
-                                  synopsis))
-               (form-text
-                (signal-cli-error "Usage: spectacl ~A" synopsis))
-               (t
-                (setf form-text argument))))
-    (cond
-      ((and stdin-p form-text)
-       (signal-cli-error "Use either --stdin or an inline form~%Usage: spectacl ~A"
-                         synopsis))
-      ((and (not stdin-p) (null form-text))
-       (signal-cli-error "Usage: spectacl ~A" synopsis))
-      (t
-       (values stdin-p form-text)))))
-
-(defun handle-eval-command (context)
-  (multiple-value-bind (stdin-p inline-form)
-      (parse-eval-command-arguments context)
-    (let ((form (if stdin-p
-                    (nth-value 0
-                               (read-single-top-level-form-stdin-data
-                                :package-name (cli-context-package context)))
-                    inline-form)))
-      (multiple-value-bind (output value)
-          (eval-with-slynk (cli-context-host context)
-                           (cli-context-port context)
-                           form
-                           :package-name (cli-context-package context)
-                           :timeout-ms (cli-context-timeout-ms context))
-        (emit-text (concatenate 'string output value))))))
-
 (defun handle-list-symbols-command (context)
   (let* ((arguments (require-exact-command-arguments context 1 "list-symbols <file>"))
          (entries (collect-top-level-definition-records-from-file
@@ -1248,5 +1207,4 @@
                   #'handle-debugger-condition-info-command
                   :description "show the active debugger condition summary"
                   :machine-readable-p t)
-(register-command "eval" #'handle-eval-command :description "evaluate an arbitrary form")
 (register-command "list-symbols" #'handle-list-symbols-command :description "all top-level definitions in a file")

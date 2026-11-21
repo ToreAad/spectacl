@@ -4,11 +4,16 @@
 (in-package #:spectacl)
 
 (defconstant +slynk-message-length-width+ 6)
+(defconstant +eval-request-id+ 1)
+(defconstant +abort-request-id+ 2)
+(defparameter +debug-frame-limit+ 10
+  "How many backtrace frames to report when the image enters the debugger.")
 
 (defun make-eval-request (form-string package-name)
-  (format nil "(:emacs-rex (swank:eval-and-grab-output ~S) ~S T 1)"
+  (format nil "(:emacs-rex (swank:eval-and-grab-output ~S) ~S T ~D)"
           form-string
-          package-name))
+          package-name
+          +eval-request-id+))
 
 (defun string-to-octets (string)
   (sb-ext:string-to-octets string :external-format :utf-8))
@@ -41,7 +46,9 @@
                           :port port
                           :timeout-ms timeout-ms
                           :phase phase)
-   "Timed out while waiting for Slynk during ~A after ~D ms"
+   "Timed out while waiting for Slynk at ~A:~D during ~A after ~D ms"
+   host
+   port
    (phase-name phase)
    timeout-ms))
 
@@ -234,16 +241,17 @@
        "Unable to parse Slynk response: ~A"
        condition))))
 
-(defun resolve-host-address (host)
+(defun resolve-host-address (host &optional port)
   (handler-case
       (car (sb-bsd-sockets:host-ent-addresses
             (sb-bsd-sockets:get-host-by-name host)))
     (error (condition)
       (signal-detailed-transport-error
        :host-resolution-failed
-       (make-transport-result :host host :phase :connect)
-       "Failed to resolve host ~A: ~A"
+       (make-transport-result :host host :port port :phase :connect)
+       "Failed to resolve host ~A~@[ (port ~D)~]: ~A"
        host
+       port
        condition))))
 
 (defun make-slynk-stream (socket)
@@ -260,7 +268,7 @@
       (close stream))))
 
 (defun connect-slynk-socket (socket host port)
-  (let ((address (resolve-host-address host)))
+  (let ((address (resolve-host-address host port)))
     (sb-bsd-sockets:socket-connect socket address port)))
 
 (defun signal-slynk-communication-error (host port timeout-ms phase condition)
@@ -291,7 +299,7 @@
                 (lambda ()
                   (connect-slynk-socket socket host port)))
                (call-with-open-slynk-stream socket thunk))
-           (transport-error (condition)
+           (spectacl-error (condition)
              (error condition))
             (error (condition)
               (signal-slynk-communication-error host port timeout-ms :connect condition)))
@@ -317,24 +325,123 @@
                           :host host
                           :port port
                           :timeout-ms timeout-ms
-                          :raw-frames (nreverse raw-frames))
+                          :raw-frames (reverse raw-frames))
     (case status
       (:ok
        (values t output value))
       (:abort
-       (finish-slynk-evaluation host port timeout-ms value raw-frames))
+       (finish-slynk-evaluation host port timeout-ms value (copy-list raw-frames)))
       (t
        (values nil nil nil)))))
 
+(defun frame-starts-with-p (payload prefix)
+  (let ((start (position-if-not #'transport-whitespace-character-p payload)))
+    (and start
+         (<= (+ start (length prefix)) (length payload))
+         (string-equal prefix payload :start2 start :end2 (+ start (length prefix))))))
+
+(defun read-frame-message (payload)
+  (ignore-errors (safe-read-from-string payload)))
+
+(defun foreign-return-frame-p (payload)
+  "True for a :return frame that answers another request than ours, such as
+the abort request sent after a :debug event."
+  (and (frame-starts-with-p payload "(:return")
+       (let* ((message (read-frame-message payload))
+              (id (and (consp message) (car (last message)))))
+         (and (integerp id)
+              (/= id +eval-request-id+)))))
+
+(defun debug-condition-type-name (type-text)
+  ;; Slynk sends "   [Condition of type SIMPLE-ERROR]".
+  (let* ((text (string-trim '(#\Space #\Tab #\Newline) (or type-text "")))
+         (prefix "[Condition of type ")
+         (start (search prefix text)))
+    (if (and start (plusp (length text)) (char= (char text (1- (length text))) #\]))
+        (subseq text (+ start (length prefix)) (1- (length text)))
+        text)))
+
+(defun parse-debug-event (payload)
+  "Return a plist describing a Slynk (:debug thread level condition restarts
+frames continuations) frame, or NIL for any other frame."
+  (when (frame-starts-with-p payload "(:debug ")
+    (let ((message (read-frame-message payload)))
+      (when (and (consp message) (eq (first message) :debug))
+        (destructuring-bind (&optional thread level condition restarts frames
+                             &rest ignore)
+            (rest message)
+          (declare (ignore ignore))
+          (list :thread thread
+                :level level
+                :condition (list :message (and (consp condition)
+                                               (first condition))
+                                 :type (debug-condition-type-name
+                                        (and (consp condition)
+                                             (second condition))))
+                :restarts (loop for restart in restarts
+                                when (consp restart)
+                                  collect (list :name (princ-to-string (first restart))
+                                                :description (princ-to-string
+                                                              (second restart))))
+                :frames (loop for frame in frames
+                              repeat +debug-frame-limit+
+                              when (consp frame)
+                                collect (princ-to-string (second frame)))))))))
+
+(defun make-debugger-abort-request (thread)
+  (format nil "(:emacs-rex (swank:throw-to-toplevel) ~S ~S ~D)"
+          +default-package+
+          thread
+          +abort-request-id+))
+
+(defun debugger-entered-message (event host port)
+  (let ((condition (getf event :condition)))
+    (format nil "The image entered the debugger at ~A:~D: ~A~%  [Condition of type ~A]~%~@[Restarts:~%~{  ~A~%~}~]The request was aborted, so no debugger is left waiting."
+            host
+            port
+            (getf condition :message)
+            (getf condition :type)
+            (loop for restart in (getf event :restarts)
+                  for index from 0
+                  collect (format nil "~D: [~A] ~A"
+                                  index
+                                  (getf restart :name)
+                                  (getf restart :description))))))
+
+(defun signal-debugger-entered (event host port timeout-ms)
+  (error 'debugger-entered
+         :message (debugger-entered-message event host port)
+         :result (list :condition (getf event :condition)
+                       :restarts (getf event :restarts)
+                       :frames (getf event :frames)
+                       :level (getf event :level)
+                       :aborted t
+                       :host host
+                       :port port
+                       :timeout-ms timeout-ms)))
+
 (defun read-slynk-response (stream raw-frames host port timeout-ms deadline)
-  (loop
-    for payload = (read-framed-message stream host port timeout-ms deadline)
-    do
-       (push payload raw-frames)
-       (multiple-value-bind (done-p output value)
-           (handle-slynk-return-frame payload raw-frames host port timeout-ms)
-         (when done-p
-           (return (values output value (nreverse raw-frames)))))))
+  (let ((debug-event nil))
+    (loop
+      for payload = (read-framed-message stream host port timeout-ms deadline)
+      do
+         (push payload raw-frames)
+         (let ((event (and (null debug-event) (parse-debug-event payload))))
+           (when event
+             ;; Leave the debugger instead of waiting for a human to do it.
+             (setf debug-event event)
+             (write-framed-message stream
+                                   (make-debugger-abort-request (getf event :thread))
+                                   host port timeout-ms deadline)))
+         (cond
+           ((foreign-return-frame-p payload))
+           ((and debug-event (frame-starts-with-p payload "(:return"))
+            (signal-debugger-entered debug-event host port timeout-ms))
+           (t
+            (multiple-value-bind (done-p output value)
+                (handle-slynk-return-frame payload raw-frames host port timeout-ms)
+              (when done-p
+                (return (values output value (reverse raw-frames))))))))))
 
 (defun eval-with-slynk (host port form-string
                         &key

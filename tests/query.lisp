@@ -505,3 +505,14 @@
       (is (= 1 exit-code))
       (is (string= "" stdout))
       (is (search "Unable to read source file" stderr)))))
+
+(test location-offset-handles-buffer-offsets
+  (let ((form (spectacl::remote-helper-form
+               '(list (spectacl::location-source
+                       '(:location (:buffer-and-file "a.lisp" "/src/a.lisp")
+                         (:offset 24 3) (:snippet "x")))
+                      (spectacl::location-source
+                       '(:location (:file "/src/b.lisp") (:position 7) nil))))))
+    (is (equal '((:file "/src/a.lisp" :offset 27)
+                 (:file "/src/b.lisp" :offset 7))
+               (evaluate-query-remote-form form)))))

@@ -1,6 +1,6 @@
 #+TITLE: 020 Find the source of a function value
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS:
 :ERGO_ID: VKJ7VR
@@ -25,3 +25,13 @@ Jump to the code behind a function that has no name: handlers, renderers and clo
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Decisions
+- The location comes from Slynk's =find-source-location= (SBCL's debug source via sb-introspect), converted like =find-definition= locations, so the JSON shape is the same (=locations= list).
+- A non-function value gives status =not-found= with reason =not-a-function= and a function without source gives =no-source= (both exit 0, like =find-definition=); errors evaluating the form give =eval-error= and unreadable forms =read-error= (exit 1).
+- =find-source= evaluates its argument, so read-only mode refuses it.
+
+* Results
+- =find-source <form>= with text, lisp and json output; README and design.md document it and it is listed under the =source-locations= capability and in =quickstart=. Unit tests cover a lambda stored in a hash table (file and line), a non-function value, a function without source and an evaluation error; the smoke group =find-source= loads a closure into a hash table from a file and finds its file and line.
+  - Path: =src/find-source.lisp=
+  - Commit: =f227d303c7fc80bdf57794ec7aabade26752931a=

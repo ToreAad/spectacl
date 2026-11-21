@@ -1,6 +1,6 @@
 #+TITLE: 015 Reconcile the smoke test with system-files
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS:
 :ERGO_ID: G64RVH
@@ -24,3 +24,12 @@ The live smoke test passes against the current code and runs automatically.
 
 * Clarification reminder
 If the design, acceptance criteria, or repository reality is ambiguous, stop and ask the user for clarification before coding.
+
+* Decisions
+- Followed the recommendation: =system-files= lists the system definition file (=asdf:system-source-file=) first, then the component files.
+- The Nix smoke test (=tools/smoketest-local.sh=, used by =nix run .#smoketest= and the new =smoketest= flake check) starts =dev.lisp= on a free port, so it never talks to an image already on 4005.
+
+* Results
+- =system-files= includes the =.asd=; the smoke test passes on Linux and runs in =nix flake check=. Getting it green surfaced bugs it had been hiding, all fixed: =class-info= failed on =(setf name)= writers; =find-variable-refs= called client-side functions inside the image and passed raw Slynk locations; =recompile= and edit =--recompile= read the form in =CL-USER= instead of the file's package and made Slynk record the definition at the file's first form; =--rollback-on-compile-failure= restored the file but left the failed definition loaded (Slynk loads failed compiles), so =replace-symbol= now recompiles the original form.
+  - Path: =tools/smoketest-local.sh=, =flake.nix=
+  - Commit: =10607c87bd2c75c63aeb4ab1fa5df36f567ec82b=

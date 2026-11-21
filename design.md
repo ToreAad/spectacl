@@ -52,6 +52,20 @@ Connection targeting is explicit at the CLI layer:
 - `--package <pkg>` selects the default package for bare symbols
 - `--format text|lisp|json` selects human or machine-readable output,
   defaulting to `text`
+- `--timeout-ms <ms|none>` bounds every remote call, default 5 minutes
+- `--read-only` (or `SPECTACL_READ_ONLY=1`) refuses commands that run code
+  or edit files (`eval`, `class-of`, `slots`, `find-source`, `macroexpand`,
+  recompile and edit commands) with status `refused`. It guards against
+  mistakes; it is not a security boundary against anyone who can reach the
+  Slynk port
+- `--max-output <n|all>` cuts relayed text (`eval`, `describe`) to `n` lines
+  and `100*n` characters, default 200, keeping head and tail
+
+`--host`, `--port` and `--package` can also be given once through the
+environment as `SPECTACL_HOST`, `SPECTACL_PORT` and `SPECTACL_PACKAGE`.
+Precedence is built-in default < environment variable < command-line flag;
+empty variables are ignored. `quickstart` prints the resolved target, and
+connection errors name the host and port they tried.
 
 This keeps the common local setup zero-config while still allowing agents to
 connect to a non-default image when needed.
@@ -134,6 +148,9 @@ Top-level statuses are normalized to:
 - `:no-source`
 - `:unsupported`
 - `:read-error`
+- `:eval-error`
+- `:debugger`
+- `:refused`
 - `:compile-failed`
 - `:load-failed`
 - `:transport-failed`
@@ -154,7 +171,8 @@ Normalized source locations use a structured object instead of a flat string:
 
 This pass applies machine-readable coverage to:
 
-- `find-definition`, `find-refs`
+- `eval`
+- `find-definition`, `find-refs`, `find-source`
 - `symbol-info`, `list-package-symbols`, `methods`, `class-info`, `class-of`, `slots`, `subclasses`
 - `macroexpand`, `find-variable-refs`, `list-packages`, `loaded-systems`
 - `recompile`, `recompile-file`
@@ -227,6 +245,20 @@ Uses `slynk:xref :calls`. Returns one `(name . location)` pair per line.
 $ spectacl find-refs my-project:process-batch
 ```
 
+#### `find-source <form>`
+
+Evaluates FORM in the image. When the value is a function (named, anonymous
+or a closure), returns its source location from Slynk's
+`find-source-location` (SBCL's debug source), in the same shape as
+`find-definition`. This reaches functions kept in tables (route handlers,
+renderers) that have no name. A non-function value gives `:not-found` /
+`:not-a-function`; a function without source gives `:no-source`.
+
+```
+$ spectacl find-source '(gethash "x" my-project::*handlers*)'
+/home/user/my-project/src/handlers.lisp:2140
+```
+
 #### `eval [--stdin] <form>`
 
 Evaluates an arbitrary Lisp form in the image and returns the result. Escape
@@ -240,6 +272,20 @@ files when piping generated forms.
 $ spectacl eval "(mapcar #'symbol-name (list 'foo 'bar))"
 $ printf "(+ 1 2)\n" | spectacl eval --stdin
 ```
+
+Text output is Slynk's: what the form printed, then the echoed value. Under
+`--format lisp|json` the form is read and evaluated inside a wrapper in the
+image, and the result reports `values` (each printed with `prin1`) and
+`output` (standard and error output) separately:
+
+```lisp
+(:ok t :command "eval" :status :ok :result (:values ("3") :output ""))
+```
+
+An unhandled error gives `:eval-error` with
+`:condition (:type "COMMON-LISP:SIMPLE-ERROR" :message "boom" :restarts (...))`;
+a form that does not read gives `:read-error`. Output and each value are cut
+by `--max-output`, adding `:truncated t`.
 
 #### `list-symbols <file>`
 
@@ -591,14 +637,21 @@ deterministic to parse. In particular:
 
 ### Response Parsing
 
-The raw Slynk response is scanned for `:return (:ok "output" "value")`. The
-output and value strings are concatenated and printed to stdout. If parsing
-fails, the raw buffer is printed. This is intentionally simple — the tool is
-not a general Slynk client.
+The raw Slynk response is scanned for `:return (:ok "output" "value")` with
+the request's id. In text `eval` the output and value strings are printed to
+stdout one after the other, each cut by `--max-output`. A `:debug` frame
+makes spectacl send an abort request for that thread and then report the
+stop when the request's `:return` arrives. Other frames (`:write-string`,
+`:new-features`, returns for the abort request) are skipped. This is
+intentionally simple — the tool is not a general Slynk client.
 
 ### Error Handling
 
 - Connection failure: print to stderr, exit code 1
+- Debugger entered (`:debug` event): report condition, restarts and top
+  frames, send `throw-to-toplevel` for that thread so the request is aborted,
+  exit code 1 (`:debugger` status in machine formats)
+- Timeout (default 5 minutes): `transport-failed` / `timeout`, exit code 1
 - Symbol not found: print `"Symbol not found"` to stdout, exit code 0 (the
   agent can read this as a result)
 - No source location: print `"No source location for <sym>"`, exit code 0
@@ -627,6 +680,7 @@ Use it to look up real runtime information rather than guessing.
   spectacl apropos <term>              search symbols by substring
   spectacl find-definition <symbol>    source file and offset
   spectacl find-refs <symbol>          all call sites
+  spectacl find-source <form>          source of a function value (lambda/closure in a table)
   spectacl find-variable-refs <symbol> read/write/bind references for globals
   spectacl methods <symbol>            methods of a generic function
   spectacl class-info <symbol>         structured class and slot metadata
@@ -648,9 +702,9 @@ Use it to look up real runtime information rather than guessing.
   spectacl recompile-file <file>       recompile and reload a file
   spectacl eval [--stdin] <form>       evaluate an arbitrary form
 
-  --host <host>                          Slynk/Swank host, default localhost
-  --port <port>                          Slynk/Swank port, default 4005
-  --package <pkg>                        default package for unqualified symbols
+  --host <host>                          Slynk/Swank host, default localhost (env SPECTACL_HOST)
+  --port <port>                          Slynk/Swank port, default 4005 (env SPECTACL_PORT)
+  --package <pkg>                        default package for unqualified symbols (env SPECTACL_PACKAGE)
 
 All symbol arguments accept package:symbol, package::symbol, or bare symbol.
 Always prefer spectacl over static guesses when working with project or

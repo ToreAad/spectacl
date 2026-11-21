@@ -9,6 +9,9 @@
     (:frame-not-found . 1)
     (:unsupported . 1)
     (:read-error . 1)
+    (:eval-error . 1)
+    (:debugger . 1)
+    (:refused . 1)
     (:compile-failed . 1)
     (:load-failed . 1)
     (:transport-failed . 1)))
@@ -25,7 +28,9 @@
     "recompile-requested"
     "rollback-requested"
     "rolled-back"
-    "recompiled"))
+    "recompiled"
+    "aborted"
+    "truncated"))
 
 (defparameter +json-array-keys+
   '("kinds"
@@ -46,7 +51,8 @@
     "superclasses"
     "slots"
     "records"
-    "form-path"))
+    "form-path"
+    "values"))
 
 (defun emit-text (text)
   (when (plusp (length text))
@@ -55,6 +61,56 @@
       (terpri)))
   (finish-output)
   0)
+
+(defun text-line-starts (text)
+  (cons 0 (loop for position = (position #\Newline text)
+                  then (position #\Newline text :start (1+ position))
+                while position
+                when (< (1+ position) (length text))
+                  collect (1+ position))))
+
+(defun cut-lines (text max-lines)
+  (let* ((starts (text-line-starts text))
+         (line-count (length starts)))
+    (if (<= line-count max-lines)
+        (values text nil)
+        (let* ((head-lines (ceiling max-lines 2))
+               (tail-lines (floor max-lines 2))
+               (head-end (nth head-lines starts))
+               (tail-start (if (plusp tail-lines)
+                               (nth (- line-count tail-lines) starts)
+                               (length text))))
+          (values (format nil "~A[... ~D lines cut; use --max-output all to see everything ...]~%~A"
+                          (subseq text 0 head-end)
+                          (- line-count head-lines tail-lines)
+                          (subseq text tail-start))
+                  t)))))
+
+(defun cut-characters (text max-characters)
+  (if (<= (length text) max-characters)
+      (values text nil)
+      (let* ((head (ceiling max-characters 2))
+             (tail (floor max-characters 2)))
+        (values (format nil "~A~%[... ~D characters cut; use --max-output all to see everything ...]~%~A"
+                        (subseq text 0 head)
+                        (- (length text) head tail)
+                        (subseq text (- (length text) tail)))
+                t))))
+
+(defun cut-text (text max-lines)
+  "Cut TEXT to MAX-LINES lines and 100 * MAX-LINES characters, keeping its
+head and tail around a note. NIL MAX-LINES keeps everything. The second
+value is true when something was cut."
+  (if (or (null text) (null max-lines))
+      (values text nil)
+      (multiple-value-bind (by-lines lines-cut-p)
+          (cut-lines text max-lines)
+        (multiple-value-bind (by-characters characters-cut-p)
+            (cut-characters by-lines (* max-lines +max-output-characters-per-line+))
+          (values by-characters (or lines-cut-p characters-cut-p))))))
+
+(defun context-cut-text (context text)
+  (cut-text text (cli-context-max-output context)))
 
 (defun emit-lines (lines)
   (dolist (line lines)
@@ -183,6 +239,7 @@
     envelope))
 
 (defun emit-machine-result (context result)
+  (note-usage-status (getf result :status))
   (case (cli-context-format context)
     (:lisp
      (prin1 result)
@@ -198,6 +255,7 @@
   (result-status-exit-code (getf result :status)))
 
 (defun emit-command-result (context result text-emitter)
+  (note-usage-status (getf result :status))
   (if (machine-readable-format-p context)
       (emit-machine-result context result)
       (progn

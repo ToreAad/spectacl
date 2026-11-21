@@ -148,3 +148,112 @@
     (is (= 25 (getf (spectacl::transport-error-result condition) :timeout-ms)))
     (is (eq :read-response
             (getf (spectacl::transport-error-result condition) :phase)))))
+
+(defun frame-octets (&rest payloads)
+  (let ((octets '()))
+    (dolist (payload payloads)
+      (let ((body (spectacl::string-to-octets payload)))
+        (setf octets
+              (append octets
+                      (coerce (spectacl::string-to-octets
+                               (format nil "~6,'0X" (length body)))
+                              'list)
+                      (coerce body 'list)))))
+    (coerce octets '(vector (unsigned-byte 8)))))
+
+(defun call-with-scripted-slynk-stream (payloads thunk)
+  "Call THUNK with a two-way binary stream that reads PAYLOADS as Slynk frames
+and records what is written. THUNK's second argument returns the written text."
+  (let ((sink-path (merge-pathnames (format nil "spectacl-transport-out-~A.bin" (gensym))
+                                    (uiop:temporary-directory))))
+    (unwind-protect
+         (call-with-binary-input-stream
+          (apply #'frame-octets payloads)
+          (lambda (input)
+            (with-open-file (output sink-path
+                                    :direction :output
+                                    :element-type '(unsigned-byte 8)
+                                    :if-exists :supersede
+                                    :if-does-not-exist :create)
+              (funcall thunk
+                       (make-two-way-stream input output)
+                       (lambda ()
+                         (finish-output output)
+                         (with-open-file (in sink-path :element-type '(unsigned-byte 8))
+                           (let ((buffer (make-array (file-length in)
+                                                     :element-type '(unsigned-byte 8))))
+                             (read-sequence buffer in)
+                             (spectacl::octets-to-string buffer))))))))
+      (when (probe-file sink-path)
+        (delete-file sink-path)))))
+
+(defparameter *debug-event-frames*
+  '("(:debug 7 1 (\"boom\" \"   [Condition of type SIMPLE-ERROR]\" nil) ((\"RETRY\" \"Retry SLY evaluation request.\") (\"*ABORT\" \"Return to SLY's top level.\")) ((0 \"(ERROR \\\"boom\\\")\" (:restartable nil)) (1 \"(EVAL (ERROR \\\"boom\\\"))\" nil)) (1))"
+    "(:debug-activate 7 1)"
+    "(:return (:abort \"NIL\") 2)"
+    "(:debug-return 7 1 nil)"
+    "(:return (:abort \"#<SIMPLE-ERROR \\\"boom\\\">\") 1)"))
+
+(test debug-event-is-aborted-and-reported
+  (call-with-scripted-slynk-stream
+   *debug-event-frames*
+   (lambda (stream written)
+     (let ((condition
+             (handler-case
+                 (progn
+                   (spectacl::read-slynk-response stream '() "localhost" 4005 nil nil)
+                   nil)
+               (spectacl::debugger-entered (condition) condition))))
+       (is (typep condition 'spectacl::debugger-entered))
+       (let ((result (spectacl::debugger-entered-result condition)))
+         (is (string= "boom" (getf (getf result :condition) :message)))
+         (is (string= "SIMPLE-ERROR" (getf (getf result :condition) :type)))
+         (is (equal '("RETRY" "*ABORT")
+                    (mapcar (lambda (restart) (getf restart :name))
+                            (getf result :restarts))))
+         (is (= 2 (length (getf result :frames))))
+         (is (eq t (getf result :aborted))))
+       (is (search "entered the debugger at localhost:4005: boom"
+                   (spectacl::spectacl-error-message condition)))
+       (is (search "1: [*ABORT] Return to SLY's top level."
+                   (spectacl::spectacl-error-message condition)))
+       (is (search "(:emacs-rex (swank:throw-to-toplevel) \"CL-USER\" 7 2)"
+                   (funcall written)))))))
+
+(test foreign-return-frames-are-skipped
+  (call-with-scripted-slynk-stream
+   '("(:return (:ok (\"\" \"other\")) 2)"
+     "(:new-features (:sbcl cffi-features:unix))"
+     "(:return (:ok (\"out\" \"mine\")) 1)")
+   (lambda (stream written)
+     (declare (ignore written))
+     (multiple-value-bind (output value)
+         (spectacl::read-slynk-response stream '() "localhost" 4005 nil nil)
+       (is (string= "out" output))
+       (is (string= "mine" value))))))
+
+(test eval-debugger-json-envelope
+  (let ((original (symbol-function 'spectacl::eval-with-slynk)))
+    (unwind-protect
+         (progn
+           (setf (symbol-function 'spectacl::eval-with-slynk)
+                 (lambda (host port form &key package-name timeout-ms)
+                   (declare (ignore form package-name))
+                   (spectacl::signal-debugger-entered
+                    (spectacl::parse-debug-event (first *debug-event-frames*))
+                    host port timeout-ms)))
+           (multiple-value-bind (exit-code stdout stderr)
+               (capture-main-run '("--format" "json" "eval" "(break)"))
+             (is (= 1 exit-code))
+             (is (search "\"status\":\"debugger\"" stdout))
+             (is (search "\"reason\":\"debugger-entered\"" stdout))
+             (is (search "\"condition\":{\"message\":\"boom\",\"type\":\"SIMPLE-ERROR\"}" stdout))
+             (is (search "\"aborted\":true" stdout))
+             (is (string= "" stderr)))
+           (multiple-value-bind (exit-code stdout stderr)
+               (capture-main-run '("eval" "(break)"))
+             (is (= 1 exit-code))
+             (is (string= "" stdout))
+             (is (search "entered the debugger" stderr))
+             (is (search "[Condition of type SIMPLE-ERROR]" stderr))))
+      (setf (symbol-function 'spectacl::eval-with-slynk) original))))

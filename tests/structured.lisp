@@ -591,3 +591,26 @@
       (is (equal '(:file "sample.lisp" :offset 9)
                  (getf (getf payload :result) :source)))
       (is (string= "" stderr)))))
+
+(test system-files-form-lists-system-definition-file
+  (let* ((response (evaluate-query-remote-form
+                    (spectacl::make-system-files-form "spectacl")))
+         (files (mapcar (lambda (record) (getf record :file))
+                        (getf response :records))))
+    (is (eq :ok (getf response :status)))
+    (is (find "spectacl.asd" files
+              :test (lambda (name file)
+                      (string= name (file-namestring file)))))
+    (is (find "eval.lisp" files
+              :test (lambda (name file)
+                      (string= name (file-namestring file)))))))
+
+(defclass setf-writer-fixture ()
+  ((level :accessor setf-writer-fixture-level :initform 1)))
+
+(test class-info-form-names-setf-writers
+  (let* ((response (evaluate-query-remote-form
+                    (spectacl::make-class-info-form "setf-writer-fixture" "SPECTACL-TESTS")))
+         (text (prin1-to-string response)))
+    (is (eq :ok (getf response :status)))
+    (is (search "(SETF SETF-WRITER-FIXTURE-LEVEL)" text))))

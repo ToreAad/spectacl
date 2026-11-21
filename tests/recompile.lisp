@@ -191,8 +191,10 @@
                                                17
                                                3
                                                5))))
+         ;; The buffer name (the source file) keeps the recorded definition
+         ;; location at the form, not at the file's first form.
          (is (equal '("(defun sample () 1)"
-                      nil
+                      "sample.lisp"
                       ((:position 17) (:line 3 5))
                       "sample.lisp"
                       nil)
@@ -321,3 +323,14 @@
          (is (search "\"column\":1" stdout))
          (is (string= "" stderr))
          (is (null remaining)))))))
+
+(test source-package-at-finds-preceding-in-package
+  (let ((content (format nil "(defpackage #:alpha (:use #:cl))~%(in-package #:alpha)~%(defun one () 1)~%(in-package :beta)~%(defun two () 2)~%")))
+    (is (null (spectacl::source-package-at content 5)))
+    (is (string= "ALPHA" (spectacl::source-package-at content (search "(defun one" content))))
+    (is (string= "BETA" (spectacl::source-package-at content (search "(defun two" content))))))
+
+(test make-recompile-form-binds-buffer-package
+  (let ((form (spectacl::make-recompile-form "(defun sample () 1)" "sample.lisp" 17 3 5 "ALPHA")))
+    (is (search "\"*BUFFER-PACKAGE*\"" form))
+    (is (search "\"ALPHA\"" form))))
