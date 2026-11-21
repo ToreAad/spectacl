@@ -106,4 +106,4 @@ Priority is given to deterministic machine-readable output, safer edit and recom
 | 019 | [[file:019-fail-fast-on-debugger.org][Fail fast when the image enters the debugger]]             | DONE   |
 | 020 | [[file:020-source-of-function-value.org][Find the source of a function value]]                      | DONE   |
 | 021 | [[file:021-cap-large-output.org][Cap and summarize large command output]]                   | DONE   |
-| 022 | [[file:022-text-eval-elides-strings.org][Text eval output elides long strings silently]]            | TODO   |
+| 022 | [[file:022-text-eval-elides-strings.org][Text eval output elides long strings silently]]            | DONE   |

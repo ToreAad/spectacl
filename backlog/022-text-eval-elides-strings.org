@@ -1,6 +1,6 @@
 #+TITLE: 022 Text eval output elides long strings silently
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Harden spectacl for agents driving a live image
 :DEPENDS: 021
 :CREATED: 2026-11-21
@@ -32,3 +32,24 @@ itself cuts it, and says so when it does.
   rendering its system prompt to check it saw
   =...[sly-elided string of length 317]= and had to switch to
   =--format json=.
+
+* Decisions
+- Text =eval= uses the structured eval wrapper (=safe-prin1= values), not
+  a Slynk binding: no reliance on Slynk internals, it works the same
+  against Swank, and the values agree exactly with =--format lisp|json=.
+- In text the wrapper catches no errors (=:catch-errors nil=), so an
+  unhandled error or a form that does not read still enters the debugger
+  and is reported by the fail-fast path (019), as before.
+- Values print one per line (=; No value= for none), instead of Slynk's
+  comma-joined, pretty-printed echo. Output now also includes
+  =*error-output*=, as in the machine formats.
+
+* Results
+- =spectacl eval '(make-string 400 :initial-element #\a)'= prints all 400
+  characters; =--max-output 2= cuts it with spectacl's note. Unit tests cover
+  long strings, the cut, one value per line, =(values)=, text/Lisp agreement
+  and that the text wrapper leaves errors to the debugger; the smoke group
+  =structured-eval= checks the long string live (it fails against the old
+  code). README and design.md describe the text output.
+  - Path: =src/eval.lisp=
+  - Commit: =548866af84121132c94a378540762f2d2f197e8a=
