@@ -111,10 +111,7 @@
         (delete-file path)))))
 
 (defun run-with-eval-stub (arguments)
-  (call-main-with-stub arguments
-                       (lambda (host port form &key package-name)
-                         (declare (ignore host port form package-name))
-                         (values "" "3" '()))))
+  (call-main-with-stub arguments #'local-structured-eval-stub))
 
 (test usage-log-appends-one-line-per-invocation
   (call-with-usage-log-path

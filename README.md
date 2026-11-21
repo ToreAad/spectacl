@@ -200,8 +200,14 @@ signalled; output printed before the error is kept:
 A form that cannot be read in the image (unknown package, unbalanced
 parentheses) gives status `read-error` with the same `condition` shape. When
 `--max-output` cuts the output or a value, the result also has
-`"truncated":true`. The text format is unchanged: Slynk's own printing of the
-output and then the value.
+`"truncated":true`.
+
+The text format uses the same wrapper: it prints the output, then each value
+(printed with `prin1`, one per line, `; No value` for none), so text, Lisp and
+JSON agree on the values and `--max-output` is the only cut (Slynk's own echo,
+which elides strings longer than 200 characters, is not used). The one
+difference is errors: text `eval` does not catch them, so an unhandled error
+enters the debugger and is reported as described below.
 
 ### Debugger stops and timeouts
 
@@ -418,8 +424,8 @@ The smoke test runs in groups (`SPECTACL_SMOKETEST_ONLY=debugger,foreign-feature
 selects some; see `*smoke-groups*` in `tools/smoketest-client.lisp`). It
 pushes a feature from a package spectacl does not have onto `*features*` and
 then runs `ping` and `eval`s that change `*features*` (the CFFI-FEATURES
-regression), checks `eval --format json` values, output and errors,
-`--max-output`, and that an `eval` entering the debugger fails within seconds
+regression), checks `eval --format json` values, output and errors, that
+text `eval` prints a 400-character string in full, `--max-output`, and that an `eval` entering the debugger fails within seconds
 and leaves no worker thread waiting. It loads the fixture ASDF system into the
 temporary Slynk image and covers `ping`, `image-info`, `capabilities`,
 `system-files`, `symbol-info`,
