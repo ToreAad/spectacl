@@ -1,0 +1,34 @@
+#+TITLE: 022 Text eval output elides long strings silently
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Harden spectacl for agents driving a live image
+:DEPENDS: 021
+:CREATED: 2026-11-21
+:END:
+
+* Goal
+The default (text) output of =eval= shows a value in full unless spectacl
+itself cuts it, and says so when it does.
+
+* Scope
+- Text output relays Slynk's own echo (=eval-and-grab-output=), which
+  elides strings longer than about 200 characters as
+  =...[sly-elided string of length N]=. That happens before spectacl's
+  =--max-output= cut, so =--max-output all= doesn't bring the text back, and
+  the result carries no =truncated= note.
+- Print text-format values from the structured eval (=safe-prin1= values,
+  as =--format lisp|json= already do), or bind Slynk's elision off for the
+  request, so =--max-output= is the only cut.
+
+* Acceptance criteria
+- =spectacl eval '(make-string 400 :initial-element #\a)'= prints all 400
+  characters; with a small =--max-output= it is cut with spectacl's note.
+- Text, Lisp and JSON output agree on the values.
+
+* Evidence
+- 2026-11-21, against green-stuff (spectacl =b059019=): the 400-character
+  string comes back elided in text output, also with =--max-output all=;
+  complete in =--format json= and =--format lisp=. A green-stuff agent
+  rendering its system prompt to check it saw
+  =...[sly-elided string of length 317]= and had to switch to
+  =--format json=.
