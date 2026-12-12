@@ -5,3 +5,8 @@ qlfile.lock
 *.fasl
 /result
 /result-*
+
+# Local notes, scratch files and editor-tool state, kept out of the repository
+/.serena/
+/spectacl-improvements.md
+/tmp-*.lisp

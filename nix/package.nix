@@ -31,6 +31,7 @@ stdenv.mkDerivation {
   meta = {
     description = "Stateless CLI for querying and updating a running Slynk image";
     mainProgram = "spectacl";
+    license = lib.licenses.mit;
     platforms = sbcl.meta.platforms;
   };
 }

@@ -471,3 +471,7 @@ Example:
 ```shell
 ./spectacl --package spectacl signature main
 ```
+
+## Licence
+
+MIT; see `LICENSE`.
