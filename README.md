@@ -283,10 +283,24 @@ missing ASDF, missing MOP support, or missing Slynk debugger/xref support.
 - `test.lisp`: FiveAM unit-test entrypoint
 - `tests/`: unit tests
 - `tests/fixtures/risky-live-image/`: ASDF fixture project used by unit and smoke coverage
+- `skills/spectacl/`: Claude Code skill that teaches agents to use spectacl
 - `tools/smoketest.ps1`: Windows live smoke harness
 - `tools/smoketest.sh`: Linux live smoke harness (Qlot)
 - `tools/smoketest-local.sh`: smoke harness with the `sbcl` on `PATH`, used by Nix
 - `tools/smoketest-client.lisp`: smoke client executed against a live image
+
+## Claude Code Skill
+
+`skills/spectacl/SKILL.md` tells Claude Code when and how to use spectacl.
+Register it for all your projects by linking it, from the repository root:
+
+```shell
+ln -s "$PWD/skills/spectacl" ~/.claude/skills/spectacl
+```
+
+The skill needs `spectacl` on `PATH` (or Nix, to run it from a checkout). It
+does not pre-approve any commands: allowing `spectacl` in an agent's
+permissions also allows `eval`, unless `SPECTACL_READ_ONLY=1` is set.
 
 ## Prerequisites
 
