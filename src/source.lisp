@@ -224,79 +224,19 @@
 (defun scan-form-error (location-string)
   (signal-runtime-error "Unable to scan top-level form at ~A" location-string))
 
-(defun scan-form-pair-p (content index limit first second)
-  (and (< (1+ index) limit)
-       (char= (char content index) first)
-       (char= (char content (1+ index)) second)))
-
-(defun scan-string-state (character escaped)
-  (cond
-    (escaped
-     (values t nil))
-    ((char= character #\\)
-     (values t t))
-    ((char= character #\")
-     (values nil nil))
-    (t
-     (values t nil))))
-
-(defun scan-block-comment-state (content index limit depth)
-  (cond
-    ((scan-form-pair-p content index limit #\# #\|)
-     (values (+ index 2) (1+ depth)))
-    ((scan-form-pair-p content index limit #\| #\#)
-     (values (+ index 2) (1- depth)))
-    (t
-     (values (1+ index) depth))))
-
-(defun scan-top-level-form-body (content start-index location-string)
-  (let ((limit (length content))
-        (index start-index)
-        (depth 0)
-        (in-string nil)
-        (escaped nil)
-        (line-comment nil)
-        (block-comment-depth 0)
-        (opened-list nil))
-    (loop while (< index limit)
-          for character = (char content index)
-          do (cond
-               (line-comment
-                 (when (char= character #\Newline)
-                   (setf line-comment nil))
-                 (incf index))
-                (in-string
-                 (multiple-value-setq (in-string escaped)
-                   (scan-string-state character escaped))
-                 (incf index))
-                ((plusp block-comment-depth)
-                 (multiple-value-setq (index block-comment-depth)
-                   (scan-block-comment-state
-                    content index limit block-comment-depth)))
-                ((char= character #\;)
-                 (setf line-comment t)
-                 (incf index))
-                ((scan-form-pair-p content index limit #\# #\|)
-                 (setf block-comment-depth 1)
-                 (incf index 2))
-                ((char= character #\")
-                 (setf in-string t)
-                 (incf index))
-               ((char= character #\()
-                 (setf opened-list t)
-                 (incf depth)
-                 (incf index))
-                ((char= character #\))
-                 (unless opened-list
-                   (scan-form-error location-string))
-                 (decf depth)
-                 (incf index)
-                 (when (zerop depth)
-                   (return index)))
-                (t
-                 (incf index)))
-          finally
-             (scan-form-error location-string))))
+(defun read-suppressed-form-end (content start)
+  "Index just after the object that starts at START in CONTENT, or NIL at the
+end of CONTENT. The reader finds it under *READ-SUPPRESS*, so character
+literals, strings, comments and |symbols| count as the reader counts them,
+no symbol is interned, no package has to exist and nothing is evaluated.
+Signals the reader's error for an incomplete form."
+  (let ((*read-suppress* t))
+    (multiple-value-bind (form end)
+        (read-from-string content nil +single-form-eof+
+                          :start start
+                          :preserve-whitespace t)
+      (unless (eq form +single-form-eof+)
+        end))))
 
 (defun scan-top-level-form-end (content start-index location-string)
   (let ((limit (length content)))
@@ -304,7 +244,11 @@
       (signal-runtime-error "Malformed source location: ~A" location-string))
     (unless (char= (char content start-index) #\()
       (scan-form-error location-string))
-    (scan-top-level-form-body content start-index location-string)))
+    (or (handler-case (read-suppressed-form-end content start-index)
+          (error ()
+            nil))
+        (scan-form-error location-string))))
+
 (defun read-source-file-string (file-name location-string)
   (handler-case
       (uiop:read-file-string file-name)
@@ -336,11 +280,6 @@
         (let ((end (scan-top-level-form-end content start location-string)))
           (source-form-values file-name content start end))))))
 
-(defun ensure-single-top-level-form (form input-path)
-  (when (eq form +single-form-eof+)
-    (signal-runtime-error "New form file ~A does not contain a top-level form"
-                          input-path)))
-
 (defun ensure-single-top-level-form-tail (content start next-offset input-path)
   (let ((tail (skip-insignificant-content content next-offset)))
     (unless (>= tail (length content))
@@ -371,33 +310,50 @@
           while character
           do (write-char character output))))
 
+(defvar *source-data-readtable*
+  (let ((readtable (copy-readtable nil)))
+    (set-dispatch-macro-character
+     #\# #\.
+     (lambda (stream subchar argument)
+       (declare (ignore subchar argument))
+       (list :read-time-eval (read stream t nil t)))
+     readtable)
+    readtable)
+  "Readtable for reading source forms as data in the CLI: #.FORM reads as
+(:read-time-eval FORM) and is never evaluated.")
+
 (defun read-source-form-from-string (content start)
-  (safe-read-from-string content
-                         :eof-error-p nil
-                         :eof-value +single-form-eof+
-                         :start start))
+  (let ((*readtable* *source-data-readtable*))
+    (safe-read-from-string content
+                           :eof-error-p nil
+                           :eof-value +single-form-eof+
+                           :start start)))
+
+(defun signal-missing-top-level-form (input-path stdin-p)
+  (if stdin-p
+      (signal-runtime-error "Standard input does not contain a top-level form")
+      (signal-runtime-error "New form file ~A does not contain a top-level form"
+                            input-path)))
 
 (defun read-single-top-level-form-string-data
-    (content input-path &key package-name stdin-p)
+    (content input-path &key package-name stdin-p (read-form-p t))
+  "Return the text of the single top-level form in CONTENT and, when
+READ-FORM-P, the form read as data. The text is delimited without reading
+the form as data, so it may use reader syntax this CLI does not have."
   (let ((start (skip-insignificant-content content 0)))
     (when (>= start (length content))
-      (if stdin-p
-          (signal-runtime-error "Standard input does not contain a top-level form")
-          (signal-runtime-error "New form file ~A does not contain a top-level form"
-                                input-path)))
+      (signal-missing-top-level-form input-path stdin-p))
     (handler-case
-        (call-with-source-read-package
-         package-name
-         (lambda ()
-           (multiple-value-bind (form next-offset)
-               (read-source-form-from-string content start)
-             (ensure-single-top-level-form form input-path)
-             (values (single-top-level-form-text content
-                                                 start
-                                                 next-offset
-                                                 input-path
-                                                 stdin-p)
-                     form))))
+        (let ((end (read-suppressed-form-end content start)))
+          (unless end
+            (signal-missing-top-level-form input-path stdin-p))
+          (values (single-top-level-form-text content start end input-path stdin-p)
+                  (and read-form-p
+                       (call-with-source-read-package
+                        package-name
+                        (lambda ()
+                          (nth-value 0 (read-source-form-from-string content
+                                                                      start)))))))
       (spectacl-error (condition)
         (error condition))
       (error (condition)
@@ -422,13 +378,15 @@
                                                   :package-name package-name)))
 
 (defun read-single-top-level-form-stdin-data (&key package-name
-                                                   (stream *standard-input*))
+                                                   (stream *standard-input*)
+                                                   (read-form-p t))
   (let ((content (read-standard-input-string stream)))
     (multiple-value-bind (form-text form)
         (read-single-top-level-form-string-data content
                                                 "<stdin>"
                                                 :package-name package-name
-                                                :stdin-p t)
+                                                :stdin-p t
+                                                :read-form-p read-form-p)
       (values (string-right-trim '(#\Space #\Tab #\Newline #\Return #\Page)
                                  form-text)
               form

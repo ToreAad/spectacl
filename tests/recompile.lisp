@@ -334,3 +334,21 @@
   (let ((form (spectacl::make-recompile-form "(defun sample () 1)" "sample.lisp" 17 3 5 "ALPHA")))
     (is (search "\"*BUFFER-PACKAGE*\"" form))
     (is (search "\"ALPHA\"" form))))
+
+(test recompile-command-sends-whole-form-with-character-literal
+  (call-main-with-temp-source
+   (format nil "(defun close-paren-p (c)~%  (char= c #\\)))~%~%(defun after () 1)~%")
+   (lambda (path)
+     (let ((location (format nil "~A:1" (namestring path))))
+       (multiple-value-bind (exit-code stdout stderr forms)
+           (capture-main-run-with-scripted-slynk
+            '("recompile" "close-paren-p")
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:CLOSE-PAREN-P"
+                                 :location ,location))
+                  (list :value '(:status :ok :successp t :duration 0.1 :notes nil))))
+         (is (= 0 exit-code))
+         (is (string= (format nil "Recompiled CL-USER:CLOSE-PAREN-P~%") stdout))
+         (is (string= "" stderr))
+         (is (search "(char= c #\\\\)))" (second forms)))
+         (is-false (search "defun after" (second forms))))))))

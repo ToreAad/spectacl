@@ -201,8 +201,10 @@ or evaluating FORM-TEXT is left to the debugger."
       (parse-eval-command-arguments context)
     (if stdin-p
         (nth-value 0
+                   ;; Only delimited here; the image reads it.
                    (read-single-top-level-form-stdin-data
-                    :package-name (cli-context-package context)))
+                    :package-name (cli-context-package context)
+                    :read-form-p nil))
         inline-form)))
 
 (defun eval-values-text (printed-values)

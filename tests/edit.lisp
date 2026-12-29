@@ -497,3 +497,63 @@
          (is (string= "" stdout))
          (is (search "Standard input must contain exactly one top-level form" stderr))
          (is (null remaining)))))))
+
+(test form-end-follows-the-reader
+  (flet ((form-text (content)
+           (subseq content 0 (spectacl::scan-top-level-form-end content 0 "test:1"))))
+    (dolist (form '("(defun close-paren-p (c) (char= c #\\)))"
+                    "(defun open-paren-p (c) (char= c #\\())"
+                    "(defun quote-p (c) (char= c #\\\"))"
+                    "(defun semi-p (c) (char= c #\\;))"
+                    "(defun odd () '|a)b|)"
+                    "(defun commented () #| ) |# 1 ; )
+  2)"
+                    "(defun texty () \"a ) \\\" b\")"
+                    "(defun read-time () #.(+ 1 2) other-package::name)"))
+      (is (string= form
+                   (form-text (format nil "~A~%~%(defun next () 1)~%" form)))))
+    (is (search "Unable to scan top-level form"
+                (spectacl::spectacl-error-message
+                 (capture-spectacl-error
+                  (lambda ()
+                    (spectacl::scan-top-level-form-end "(defun open (" 0 "test:1"))))))))
+
+(test replace-symbol-command-handles-character-literals
+  (call-with-temp-edit-files
+   (format nil "(defun close-paren-p (c)~%  (char= c #\\)))~%~%(defun after () 1)~%")
+   (format nil "(defun close-paren-p (c)~%  (eql c #\\)))~%")
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:1" (namestring source-path))))
+       (multiple-value-bind (exit-code stdout stderr)
+           (capture-main-run-with-scripted-slynk
+            (list "replace-symbol" "close-paren-p" (namestring new-form-path))
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER:CLOSE-PAREN-P"
+                                 :location ,location))))
+         (declare (ignore stdout))
+         (is (= 0 exit-code))
+         (is (string= "" stderr))
+         ;; The whole old form is replaced, and the newline that ends the
+         ;; new-form file adds no blank line.
+         (is (string= (format nil "(defun close-paren-p (c)~%  (eql c #\\)))~%~%(defun after () 1)~%")
+                      (uiop:read-file-string source-path))))))))
+
+(test replace-symbol-command-accepts-read-eval-in-new-form
+  (call-with-read-eval-sentinel
+   (lambda (sentinel)
+     (call-with-temp-edit-files
+      (format nil "(defun smoke-target () 1)~%")
+      (format nil "(defun smoke-target () ~A)" (read-eval-sentinel-form-string))
+      (lambda (source-path new-form-path)
+        (let ((location (format nil "~A:1" (namestring source-path))))
+          (multiple-value-bind (exit-code stdout stderr)
+              (capture-main-run-with-scripted-slynk
+               (list "replace-symbol" "smoke-target" (namestring new-form-path))
+               (list (list :value `(:status :ok
+                                    :symbol "CL-USER:SMOKE-TARGET"
+                                    :location ,location))))
+            (declare (ignore stdout))
+            (is (= 0 exit-code))
+            (is (string= "" stderr))
+            (is (search "#.(setf" (uiop:read-file-string source-path)))
+            (is (eq :unchanged (symbol-value sentinel))))))))))

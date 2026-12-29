@@ -442,17 +442,24 @@
     (is (string= "" stdout))
     (is (search "Standard input does not contain a top-level form" stderr))))
 
-(test eval-command-stdin-disables-read-eval
+(test eval-command-stdin-leaves-read-eval-to-the-image
+  ;; The CLI only delimits the form; #. is neither evaluated nor refused here.
   (call-with-read-eval-sentinel
    (lambda (sentinel)
-     (multiple-value-bind (exit-code stdout stderr)
-         (capture-main-run
-          '("eval" "--stdin")
-          :stdin (read-eval-sentinel-form-string))
-       (is (= 1 exit-code))
-       (is (string= "" stdout))
-       (is (search "Unable to read standard input" stderr))
-       (is (eq :unchanged (symbol-value sentinel)))))))
+     (let ((seen-form nil))
+       (multiple-value-bind (exit-code stdout stderr)
+           (call-main-with-stub
+            '("eval" "--stdin")
+            (lambda (host port form &key package-name)
+              (declare (ignore host port package-name))
+              (setf seen-form form)
+              (values "" "(\"(:STATUS :OK :VALUES (\\\":SENT\\\") :OUTPUT \\\"\\\" :CONDITION NIL)\")" '()))
+            :stdin (format nil "(list ~A)~%" (read-eval-sentinel-form-string)))
+         (is (= 0 exit-code))
+         (is (string= (format nil ":SENT~%") stdout))
+         (is (string= "" stderr))
+         (is (search "#.(setf cl-user::*spectacl-read-eval-sentinel*" seen-form))
+         (is (eq :unchanged (symbol-value sentinel))))))))
 
 (test list-symbols-discovers-supported-top-level-forms
   (let ((content
@@ -480,7 +487,7 @@
               stdout))
          (is (string= "" stderr)))))))
 
-(test list-symbols-disables-read-eval
+(test list-symbols-does-not-evaluate-read-eval
   (call-with-read-eval-sentinel
    (lambda (sentinel)
      (call-main-with-temp-source
@@ -489,9 +496,9 @@
       (lambda (path)
         (multiple-value-bind (exit-code stdout stderr)
             (capture-main-run (list "list-symbols" (namestring path)))
-          (is (= 1 exit-code))
-          (is (string= "" stdout))
-          (is (search "Unable to read source file" stderr))
+          (is (= 0 exit-code))
+          (is (string= (format nil "defun alpha 0~%") stdout))
+          (is (string= "" stderr))
           (is (eq :unchanged (symbol-value sentinel)))))))))
 
 (test list-symbols-missing-file-is-runtime-error

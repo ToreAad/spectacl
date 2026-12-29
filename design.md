@@ -482,8 +482,7 @@ Structured editing operates on symbols as units rather than line ranges. The
 general flow for all edit commands is:
 
 1. Resolve symbol → source location (file + offset) via `find-definition`
-2. Find the form boundaries by scanning from the offset with a paren-depth
-   counter
+2. Find the form boundaries by reading from the offset (see below)
 3. Perform file I/O locally in the CLI process (the image is not involved in
    writing)
 4. Optionally trigger recompilation of the modified form
@@ -491,11 +490,15 @@ general flow for all edit commands is:
 #### Form Boundary Detection
 
 Given a file and a character offset pointing at the start of a top-level form,
-find the end by reading characters and tracking:
+the end is where the Lisp reader says the form ends: the form is read under
+`*read-suppress*`, so character literals (`#\)`), strings, comments and
+`|symbols|` count as the reader counts them, no symbol is interned, no package
+has to exist and nothing is evaluated.
 
-- Paren depth (increment on `(`, decrement on `)`)
-- String context (toggle on unescaped `"`, ignore parens inside strings)
-- Return the position of the `)` that brings depth back to zero
+The form given to an edit command, or to `eval --stdin`, is delimited the same
+way, so it may use reader syntax the CLI does not have. `replace-symbol` also
+reads it as data to compare its defining operator and name with the form it
+replaces; there `#.form` reads as a placeholder and is never evaluated.
 
 This logic runs in the CLI process on the local filesystem.
 
