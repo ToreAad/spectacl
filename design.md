@@ -662,6 +662,11 @@ package-qualified and in standard syntax, and travels inside a small wrapper
 that makes the image read it in the package `SPECTACL-REMOTE` (created on
 first use, using only `COMMON-LISP`) and evaluate the result.
 
+The wrapper also prints the helper's value itself, in standard syntax and in
+full, and returns that text inside a one-element list. Slynk's own echo of a
+value cuts lists after a few hundred elements and elides long top-level
+strings; a string inside a list it leaves alone.
+
 So the request's package (`--package`) never decides how helper code is read:
 a package that shadows `search` or uses no `COMMON-LISP` works like any
 other. It applies only to what the helpers read at run time, which is the
@@ -699,8 +704,8 @@ deterministic to parse. In particular:
 ### Response Parsing
 
 The raw Slynk response is scanned for `:return (:ok "output" "value")` with
-the request's id. Its value is the printed result of the remote form, read
-back by spectacl (`eval` wraps its form, see above; the output and values are
+the request's id. Its value is Slynk's echo of a one-element list holding the
+printed result of the remote form (see Helper Forms), read back by spectacl (`eval` wraps its form, see above; the output and values are
 printed to stdout one after the other, each cut by `--max-output`). A `:debug` frame
 makes spectacl send an abort request for that thread and then report the
 stop when the request's `:return` arrives. Other frames (`:write-string`,
@@ -710,6 +715,8 @@ intentionally simple — the tool is not a general Slynk client.
 ### Error Handling
 
 - Connection failure: print to stderr, exit code 1
+- Standard output closed by its reader (`spectacl ... | head`): stop quietly,
+  exit code 141
 - Debugger entered (`:debug` event): report condition, restarts and top
   frames, send `throw-to-toplevel` for that thread so the request is aborted,
   exit code 1 (`:debugger` status in machine formats)

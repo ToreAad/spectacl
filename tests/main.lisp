@@ -94,6 +94,21 @@
       (is (search "Unhandled error: boom" stderr))
       (is-false (search "Usage: spectacl" stderr)))))
 
+(test main-closed-output-pipe-is-quiet
+  ;; spectacl ... | head: the reader has had enough, which is not an error
+  ;; worth a message.
+  (let ((spectacl::*command-handlers* (make-hash-table :test #'equal)))
+    (setf (gethash "flood" spectacl::*command-handlers*)
+          (lambda (context)
+            (declare (ignore context))
+            (write-string "partly written")
+            (error 'sb-int:broken-pipe :stream *standard-output*)))
+    (multiple-value-bind (exit-code stdout stderr)
+        (capture-main-run '("flood"))
+      (declare (ignore stdout))
+      (is (= 141 exit-code))
+      (is (string= "" stderr)))))
+
 (defun usage-log-lines (path)
   (if (probe-file path)
       (with-open-file (stream path)
