@@ -1,6 +1,6 @@
 #+TITLE: 028 Queries fail when the evaluated form prints
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix what the December 2026 code review found
 :DEPENDS:
 :CREATED: 2026-12-29
@@ -24,3 +24,13 @@ standard output while it ran.
 * Evidence
 - 2026-12-29: that command failed with "Unexpected output from remote
   query: :SIDE".
+
+* Decisions
+- Output printed in the image during a helper query is dropped for every
+  command, not muffled form by form; only =eval= reports output.
+
+* Results
+- =spectacl class-of '(progn (print :side) 42)'= reports the class. Unit test
+  and the smoke group =json-values= cover it.
+  - Path: =src/query.lisp=
+  - Commit: =34cfdce74cc6c560dedfbd8e8ce16286655258bd= (with 027)

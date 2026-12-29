@@ -1,6 +1,6 @@
 #+TITLE: 032 Unit tests cannot see image-side bugs
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix what the December 2026 code review found
 :DEPENDS:
 :CREATED: 2026-12-29
@@ -21,3 +21,15 @@ against one.
 * Acceptance criteria
 - Each of 023, 024, 026, 027 and 028 has a smoke check that fails against
   spectacl =c4cb88d=.
+
+* Results
+- New smoke groups =stale-source=, =character-literals=, =hostile-package=,
+  =large-result= and =json-values=. Each fails against =c4cb88d= on the bug
+  it covers (checked by running the new client against a checkout of that
+  commit) and passes now.
+  - Path: =tools/smoketest-client.lisp=
+  - Commit: =eb62ab6d2669469968801a2209a0946eb732dba3=, =9a9d6e0b0ef514892e72e79d9bafe8a1f7bbdb1c=, =34cfdce74cc6c560dedfbd8e8ce16286655258bd=, =306ebdb07e1a0aeea2e2e24b2ccf9106584964c3=
+- Still open: the development image has spectacl loaded, so the smoke test
+  never runs against an image that has not. =hostile-package= deletes the
+  helper package to cover its creation; a second, bare Slynk image would be
+  the thorough check.

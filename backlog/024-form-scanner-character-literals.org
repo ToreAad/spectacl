@@ -1,6 +1,6 @@
 #+TITLE: 024 Form scanner breaks on character literals
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix what the December 2026 code review found
 :DEPENDS:
 :CREATED: 2026-12-29
@@ -36,3 +36,21 @@ The bounds of a top-level form are found the way the Lisp reader finds them.
   new form.
 - =echo '(list #.(+ 1 2))' | spectacl eval --stdin= failed with "can't read
   #. while *READ-EVAL* is NIL"; the same form inline returned =(3)=.
+
+* Decisions
+- Form bounds come from =read= under =*read-suppress*=: no symbol is interned,
+  no package has to exist, nothing is evaluated, and reader syntax the CLI
+  lacks does not matter.
+- Where a form is read as data (the identity check of =replace-symbol=,
+  =list-symbols=, =file-definitions=), =#.form= reads as a placeholder and is
+  never evaluated. The two tests that expected =#.= to be refused now check
+  that it is not evaluated.
+
+* Results
+- =recompile= and =replace-symbol= work on definitions containing =#\)=,
+  =#\(=, =#\"=, =#\;= and =|a)b|=; a new-form file ending in a newline adds
+  no blank line; =eval --stdin= accepts =(list #.(+ 1 2))=. Unit tests cover
+  each; the smoke group =character-literals= checks it live and fails
+  against =c4cb88d=.
+  - Path: =src/source.lisp=
+  - Commit: =3f6718def31c04aec3e2bfad3cf91b3e66946ecd=

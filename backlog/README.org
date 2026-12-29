@@ -110,7 +110,7 @@ Priority is given to deterministic machine-readable output, safer edit and recom
 
 * Fix what the December 2026 code review found
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DOING
 :CREATED: 2026-12-29
 :END:
 
@@ -129,20 +129,21 @@ Priority is given to deterministic machine-readable output, safer edit and recom
 - Order: 024 and 023 first, since they can change source files wrongly without saying so; then 026, 027 and 028, which make ordinary queries fail or mislead.
 - 025 needs a decision (remove the commands, or capture at the failure) before work starts.
 - 031 is a refactoring with no behaviour change; do it after the fixes so they are not rewritten twice.
+- 035 was found while testing 030 and fixed with it.
 
 ** Items
 | #   | Item                                                      | Status |
 |-----+-----------------------------------------------------------+--------|
-| 023 | [[file:023-edits-target-wrong-form.org][Edit and recompile commands can target the wrong form]]     | TODO   |
-| 024 | [[file:024-form-scanner-character-literals.org][Form scanner breaks on character literals]]                 | TODO   |
+| 023 | [[file:023-edits-target-wrong-form.org][Edit and recompile commands can target the wrong form]]     | DONE   |
+| 024 | [[file:024-form-scanner-character-literals.org][Form scanner breaks on character literals]]                 | DONE   |
 | 025 | [[file:025-debugger-commands-see-no-debugger.org][Debugger inspection commands cannot see a debugger stop]]   | TODO   |
-| 026 | [[file:026-package-leaks-into-helper-code.org][--package changes how spectacl's own helper code is read]]  | TODO   |
-| 027 | [[file:027-json-output-invalid.org][JSON output can be invalid, and values round-trip badly]]   | TODO   |
-| 028 | [[file:028-form-output-fails-queries.org][Queries fail when the evaluated form prints]]               | TODO   |
+| 026 | [[file:026-package-leaks-into-helper-code.org][--package changes how spectacl's own helper code is read]]  | DONE   |
+| 027 | [[file:027-json-output-invalid.org][JSON output can be invalid, and values round-trip badly]]   | DONE   |
+| 028 | [[file:028-form-output-fails-queries.org][Queries fail when the evaluated form prints]]               | DONE   |
 | 029 | [[file:029-timeout-leaves-work-running.org][A timed-out request keeps running in the image]]            | TODO   |
-| 030 | [[file:030-broken-pipe-unhandled-error.org][A closed stdout pipe prints an unhandled error]]            | TODO   |
+| 030 | [[file:030-broken-pipe-unhandled-error.org][A closed stdout pipe prints an unhandled error]]            | DONE   |
 | 031 | [[file:031-command-definition-repetition.org][Reduce the repetition in command definitions]]              | TODO   |
-| 032 | [[file:032-tests-cannot-see-image-side-bugs.org][Unit tests cannot see image-side bugs]]                     | TODO   |
+| 032 | [[file:032-tests-cannot-see-image-side-bugs.org][Unit tests cannot see image-side bugs]]                     | DONE   |
 | 033 | [[file:033-design-doc-drift.org][Bring design.md back in line with the implementation]]      | TODO   |
 | 034 | [[file:034-timeouts-on-windows.org][Check that timeouts work on Windows]]                       | TODO   |
-| 035 | [[file:035-large-results-cut-by-echo.org][Large results are cut by Slynk's echo]]                     | TODO   |
+| 035 | [[file:035-large-results-cut-by-echo.org][Large results are cut by Slynk's echo]]                     | DONE   |

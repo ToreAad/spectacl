@@ -1,6 +1,6 @@
 #+TITLE: 030 A closed stdout pipe prints an unhandled error
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix what the December 2026 code review found
 :DEPENDS:
 :CREATED: 2026-12-29
@@ -21,3 +21,14 @@
 
 * Evidence
 - 2026-12-29: that pipeline printed the unhandled-error message.
+
+* Decisions
+- Exit code 141 (128 + SIGPIPE), no message, and what is still buffered for
+  standard output is dropped.
+
+* Results
+- =spectacl apropos e | head -3= prints three lines, nothing on stderr, and
+  exits 141 (checked with the built executable). Unit test in
+  =tests/main.lisp=.
+  - Path: =src/main.lisp=
+  - Commit: =8417af256f998099faab2a3ef076a0af48b491d1=

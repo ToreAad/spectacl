@@ -1,6 +1,6 @@
 #+TITLE: 027 JSON output can be invalid, and values round-trip badly
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix what the December 2026 code review found
 :DEPENDS:
 :CREATED: 2026-12-29
@@ -33,3 +33,18 @@ predictable shape.
   ="value":{"a":"b"}=; one holding a struct failed with "Unable to parse
   remote response: POINT is not a defined structure type"; eval output with
   ESC was rejected by a JSON parser.
+
+* Decisions
+- =value= in =symbol-info= and =slots= is now the value's printed text (a
+  string), in every format, as in =eval=. This changes the output contract:
+  =:value 100= became =:value "100"=.
+- In JSON, integers and finite floats are numbers; ratios, complex numbers,
+  infinities and NaNs are strings holding their printed form.
+
+* Results
+- =--format json symbol-info= is valid JSON for a ratio, a double float, a
+  struct and a list of strings; control characters are written as =\uXXXX=.
+  The unit tests check JSON output with a small validator; the smoke group
+  =json-values= checks it live and fails against =c4cb88d=.
+  - Path: =src/output.lisp=, =src/structured.lisp=
+  - Commit: =34cfdce74cc6c560dedfbd8e8ce16286655258bd=

@@ -1,6 +1,6 @@
 #+TITLE: 023 Edit and recompile commands can target the wrong form
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix what the December 2026 code review found
 :DEPENDS: 024
 :CREATED: 2026-12-29
@@ -46,3 +46,28 @@ form that defines the symbol, or refuse. They never act on a neighbour.
   =define-condition= form.
 - This also breaks spectacl's own workflow: =insert-after= without
   =--recompile=, then =replace-symbol= on a later definition in the file.
+
+* Decisions
+- The name is the evidence, not the offset: the form at the image's offset is
+  taken only when its second element names the symbol; otherwise the single
+  top-level =def...= form that names it is taken, whatever the file's state.
+- A definition that no form names (a =defstruct= accessor, a macro's
+  expansion) is taken on the image's word only when the image recorded the
+  file's current write date; without a recorded date, only when a top-level
+  form starts at the offset.
+- Refusal is a new status =stale-source= (reason =definition-not-confirmed=,
+  exit 1), in text as an error naming =recompile-file=. Nothing is written.
+- =find-definition= and =symbol-info= report the corrected location and never
+  refuse.
+
+* Results
+- After a top-level form is added above a definition, =recompile= compiles the
+  named definition and =replace-symbol= replaces it; a =defstruct= constructor
+  in the changed file is refused with the recovery step. Unit tests cover
+  the decision table and the commands; the smoke group =stale-source= checks
+  it live and fails against =c4cb88d=. README, design.md (Stale Locations)
+  and the skill describe it.
+  - Path: =src/source.lisp=, =src/recompile.lisp=, =src/edit.lisp=
+  - Commit: =eb62ab6d2669469968801a2209a0946eb732dba3=
+- Known limit: file write dates have a resolution of one second, so a file
+  edited in the second it was loaded still counts as unchanged.

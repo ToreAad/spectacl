@@ -1,6 +1,6 @@
 #+TITLE: 035 Large results are cut by Slynk's echo
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix what the December 2026 code review found
 :DEPENDS: 026
 :CREATED: 2026-12-29
@@ -25,3 +25,11 @@ A command returns its whole result, however long.
 - 2026-12-29, found while testing 030: =spectacl apropos e= failed with
   "Unable to parse remote response: too many dots"; the payload ended in
   ="ASDF/PLAN::STATUS-LEVEL" ...))=.
+
+* Results
+- =spectacl apropos e= lists all 29,122 matches in the development image;
+  =--format json list-package-symbols common-lisp= succeeds. Unit tests cover
+  the wrapping and a 2,000-element result under small printer limits; the
+  smoke group =large-result= checks it live and fails against =c4cb88d=.
+  - Path: =src/query.lisp=, =src/transport.lisp=
+  - Commit: =306ebdb07e1a0aeea2e2e24b2ccf9106584964c3=

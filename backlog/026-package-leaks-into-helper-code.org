@@ -1,6 +1,6 @@
 #+TITLE: 026 --package changes how spectacl's own helper code is read
 :PROPERTIES:
-:STATUS: TODO
+:STATUS: DONE
 :EPIC: Fix what the December 2026 code review found
 :DEPENDS:
 :CREATED: 2026-12-29
@@ -34,3 +34,20 @@ package and leaves the user's packages alone.
   failed with "illegal function call".
 - One =--package fresh symbol-info car= interned 75 symbols in the empty
   package =FRESH=; =CL-USER= held 113 helper symbols.
+
+* Decisions
+- Helper forms are printed with every symbol package-qualified, in standard
+  syntax, and sent inside a wrapper that reads them in the package
+  =SPECTACL-REMOTE= (created on first use, using only =COMMON-LISP=). The
+  wrapper is added in the transport, so the rest of the code and the unit
+  tests still see the helper form's own text.
+- The debugger session table still lives in =CL-USER= (see 025).
+
+* Results
+- =--package= naming a package that shadows =SEARCH=, =POSITION=,
+  =FIND-SYMBOL= and =LIST=, or one that uses nothing, works; queries intern
+  nothing in the request's package or in =CL-USER=. The smoke group
+  =hostile-package= checks this live, including first-use creation of the
+  package, and fails against =c4cb88d=.
+  - Path: =src/query.lisp=, =src/transport.lisp=
+  - Commit: =9a9d6e0b0ef514892e72e79d9bafe8a1f7bbdb1c=
