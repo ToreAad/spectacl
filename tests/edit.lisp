@@ -557,3 +557,48 @@
             (is (string= "" stderr))
             (is (search "#.(setf" (uiop:read-file-string source-path)))
             (is (eq :unchanged (symbol-value sentinel))))))))))
+
+(test replace-symbol-command-finds-moved-definition-by-name
+  (call-with-temp-edit-files
+   *shifted-source*
+   "(defun smoke-target () :replaced)"
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:~D" (namestring source-path)
+                             (shifted-source-offset "(define-condition"))))
+       (multiple-value-bind (exit-code stdout stderr)
+           (capture-main-run-with-scripted-slynk
+            (list "replace-symbol" "smoke-target" (namestring new-form-path))
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER::SMOKE-TARGET"
+                                 :name "SMOKE-TARGET"
+                                 :location ,location
+                                 :file-state :changed))))
+         (declare (ignore stdout))
+         (is (= 0 exit-code))
+         (is (string= "" stderr))
+         (let ((content (uiop:read-file-string source-path)))
+           (is (search "(define-condition neighbour (error) ())" content))
+           (is (search "(defun smoke-target () :replaced)" content))
+           (is-false (search ":new" content))))))))
+
+(test replace-symbol-command-refuses-unconfirmed-definition
+  (call-with-temp-edit-files
+   *shifted-source*
+   "(defun neighbour-p (x) x)"
+   (lambda (source-path new-form-path)
+     (let ((location (format nil "~A:~D" (namestring source-path)
+                             (shifted-source-offset "(define-condition"))))
+       (dolist (format-arguments '(() ("--format" "json")))
+         (multiple-value-bind (exit-code stdout stderr)
+             (capture-main-run-with-scripted-slynk
+              (append format-arguments
+                      (list "replace-symbol" "neighbour-p" (namestring new-form-path)))
+              (list (list :value `(:status :ok
+                                   :symbol "CL-USER::NEIGHBOUR-P"
+                                   :name "NEIGHBOUR-P"
+                                   :location ,location
+                                   :file-state :changed))))
+           (is (= 1 exit-code))
+           (is (search (if format-arguments "\"status\":\"stale-source\"" "Cannot confirm the definition")
+                       (if format-arguments stdout stderr)))
+           (is (string= *shifted-source* (uiop:read-file-string source-path)))))))))

@@ -720,6 +720,120 @@ failures are written to stdout)."
       (when (probe-file path)
         (delete-file path)))))
 
+(defun smoke-suffix ()
+  (string-downcase (symbol-name (gensym "S"))))
+
+(defun source-offset-of (content needle)
+  (1+ (search needle content)))
+
+(defun run-stale-source-smoke-test ()
+  ;; A file edited after it was loaded: the image's locations for the
+  ;; definitions below the edit now point at their neighbours.
+  (let* ((path (make-temp-source-path))
+         (path-string (namestring path))
+         (new-form-path (make-temp-source-path))
+         (suffix (smoke-suffix))
+         (target (format nil "stale-target-~A" suffix))
+         (target-symbol (format nil "cl-user::~A" target))
+         (maker-symbol (format nil "cl-user::make-stale-box-~A" suffix))
+         (head (format nil "(in-package #:cl-user)~%~%(defvar *stale-a-~A* 1)~%" suffix))
+         (tail (format nil "~%(define-condition stale-condition-~A (error) ())~%~%(defstruct stale-box-~A value)~%"
+                       suffix suffix))
+         (target-form (lambda (value)
+                        (format nil "(defun ~A ()~%  ~D)" target value)))
+         (edited (format nil "~A~%(defvar *stale-b-~A* 2)~%~A~%~A~%"
+                         head suffix tail (funcall target-form 2))))
+    (unwind-protect
+         (progn
+           (write-smoke-form path-string
+                             (format nil "~A~A~%~A~%" head tail (funcall target-form 1)))
+           (assert-cli-success
+            "Load source for the stale-location checks"
+            (smoketest-command-arguments "recompile-file" path-string)
+            (lambda (stdout) (search "Compiled and loaded" stdout)))
+           ;; File write dates have a resolution of one second.
+           (sleep 1.1)
+           (write-smoke-form path-string edited)
+           (assert-cli-success
+            "Find-definition after a form was added above"
+            (smoketest-command-arguments "find-definition" target-symbol)
+            (lambda (stdout)
+              (search (format nil "~A:~D" path-string
+                              (source-offset-of edited (format nil "(defun ~A" target)))
+                      stdout)))
+           (assert-cli-success
+            "Recompile after a form was added above"
+            (smoketest-command-arguments "recompile" target-symbol)
+            (lambda (stdout) (search "Recompiled" stdout)))
+           (assert-temp-function-value "Recompile compiled the named definition"
+                                       (format nil "(~A)" target)
+                                       2)
+           (assert-cli-failure
+            "Recompile of a definition that no form names, in a changed file"
+            (smoketest-command-arguments "recompile" maker-symbol)
+            (lambda (stderr)
+              (string-contains-all-p stderr
+                                     '("Cannot confirm the definition"
+                                       "the file changed after it was loaded"
+                                       "recompile-file"))))
+           (write-smoke-form (namestring new-form-path) (funcall target-form 3))
+           (assert-cli-success
+            "Replace-symbol after a form was added above"
+            (smoketest-command-arguments "replace-symbol" target-symbol
+                                         (namestring new-form-path))
+            (lambda (stdout) (search "Replaced" stdout)))
+           (let ((content (uiop:read-file-string path)))
+             (unless (and (search (funcall target-form 3) content)
+                          (search (format nil "(define-condition stale-condition-~A (error) ())" suffix)
+                                  content)
+                          (search (format nil "(defstruct stale-box-~A value)" suffix) content)
+                          (not (search (funcall target-form 2) content)))
+               (fail-smoketest "Replace-symbol changed the wrong form: ~S~%" content))))
+      (dolist (file (list path new-form-path))
+        (when (probe-file file)
+          (delete-file file))))))
+
+(defun run-character-literal-smoke-test ()
+  (let* ((path (make-temp-source-path))
+         (path-string (namestring path))
+         (new-form-path (make-temp-source-path))
+         (suffix (smoke-suffix))
+         (name (format nil "close-paren-~A-p" suffix))
+         (symbol (format nil "cl-user::~A" name))
+         (after (format nil "(defun after-~A () 1)" suffix))
+         (old-form (format nil "(defun ~A (c)~%  (char= c #\\)))" name))
+         (new-form (format nil "(defun ~A (c)~%  (eql c #\\)))" name)))
+    (unwind-protect
+         (progn
+           (write-smoke-form path-string
+                             (format nil "(in-package #:cl-user)~%~%~A~%~%~A~%" old-form after))
+           (assert-cli-success
+            "Load source with a character literal"
+            (smoketest-command-arguments "recompile-file" path-string)
+            (lambda (stdout) (search "Compiled and loaded" stdout)))
+           (assert-cli-success
+            "Recompile a definition containing #\\)"
+            (smoketest-command-arguments "recompile" symbol)
+            (lambda (stdout) (search "Recompiled" stdout)))
+           (write-smoke-form (namestring new-form-path) (format nil "~A~%" new-form))
+           (assert-cli-success
+            "Replace a definition containing #\\)"
+            (smoketest-command-arguments "replace-symbol" symbol
+                                         (namestring new-form-path))
+            (lambda (stdout) (search "Replaced" stdout)))
+           (let ((content (uiop:read-file-string path))
+                 (expected (format nil "(in-package #:cl-user)~%~%~A~%~%~A~%" new-form after)))
+             (unless (string= expected content)
+               (fail-smoketest "Replace-symbol left ~S, expected ~S~%" content expected)))
+           (assert-cli-success
+            "Eval --stdin with read-time evaluation"
+            (smoketest-command-arguments "eval" "--stdin")
+            (lambda (stdout) (search "(3)" stdout))
+            :stdin (format nil "(list #.(+ 1 2))~%")))
+      (dolist (file (list path new-form-path))
+        (when (probe-file file)
+          (delete-file file))))))
+
 (defparameter *smoke-groups*
   '(("basic" . run-basic-smoke-test)
     ("foreign-features" . run-foreign-features-smoke-test)
@@ -729,6 +843,8 @@ failures are written to stdout)."
     ("find-source" . run-find-source-smoke-test)
     ("risky-fixture" . run-risky-fixture-introspection-smoke-test)
     ("recompile" . run-recompile-workflow-smoke-test)
+    ("stale-source" . run-stale-source-smoke-test)
+    ("character-literals" . run-character-literal-smoke-test)
     ("runtime-introspection" . run-runtime-introspection-smoke-test)
     ("edit" . run-edit-workflow-smoke-test)
     ("fixture-edit" . run-fixture-style-edit-workflow-smoke-test))

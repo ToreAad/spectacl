@@ -11,6 +11,18 @@
 (defparameter +discovery-top-level-definition-operators+
   +common-top-level-definition-operators+)
 
+(defvar *source-data-readtable*
+  (let ((readtable (copy-readtable nil)))
+    (set-dispatch-macro-character
+     #\# #\.
+     (lambda (stream subchar argument)
+       (declare (ignore subchar argument))
+       (list :read-time-eval (read stream t nil t)))
+     readtable)
+    readtable)
+  "Readtable for reading source forms as data in the CLI: #.FORM reads as
+(:read-time-eval FORM) and is never evaluated.")
+
 (defun source-location-plist-p (thing)
   (and (listp thing)
        (or (getf thing :file)
@@ -269,16 +281,188 @@ Signals the reader's error for an incomplete form."
             end
             (subseq content start end))))
 
-(defun source-form-data-at-location (location-string)
+(define-condition unconfirmed-definition (spectacl-error)
+  ()
+  (:documentation "The form at the location the image gave for a definition
+does not define it, and the definition could not be found by name."))
+
+(defun canonical-symbol-name-part (canonical-name)
+  "The symbol name in PACKAGE:NAME, PACKAGE::NAME or NAME."
+  (let ((double-colon (search "::" canonical-name))
+        (single-colon (position #\: canonical-name)))
+    (cond
+      (double-colon (subseq canonical-name (+ double-colon 2)))
+      (single-colon (subseq canonical-name (1+ single-colon)))
+      (t canonical-name))))
+
+(defun definition-name-designator-name (designator)
+  "Name of what a defining form's second element designates: NAME,
+(setf NAME), or (NAME option...) as in defstruct."
+  (cond
+    ((null designator)
+     nil)
+    ((symbolp designator)
+     (symbol-name designator))
+    ((and (consp designator)
+          (symbolp (first designator))
+          (string= (symbol-name (first designator)) "SETF")
+          (consp (rest designator))
+          (symbolp (second designator)))
+     (symbol-name (second designator)))
+    ((and (consp designator)
+          (symbolp (first designator))
+          (first designator))
+     (symbol-name (first designator)))
+    (t
+     nil)))
+
+(defun form-defined-name (content head)
+  "Name that the list form opening at HEAD in CONTENT appears to define (its
+second element), and the name of its operator. NIL when HEAD does not open
+such a form. Only the form's first two elements are read."
+  (when (and (< head (length content))
+             (char= (char content head) #\())
+    (handler-case
+        (let ((*readtable* *source-data-readtable*))
+          (multiple-value-bind (operator position)
+              (safe-read-from-string content :start (1+ head))
+            (when (and operator (symbolp operator))
+              (let ((name (definition-name-designator-name
+                           (safe-read-from-string content :start position))))
+                (and name
+                     (values name (symbol-name operator)))))))
+      (error ()
+        nil))))
+
+(defun conditional-form-head (content start)
+  "START, or for a form behind #+FEATURE or #-FEATURE the index where the
+form itself starts."
+  (loop
+    (unless (and (< (1+ start) (length content))
+                 (char= (char content start) #\#)
+                 (member (char content (1+ start)) '(#\+ #\-)))
+      (return start))
+    (let ((feature-end (ignore-errors
+                        (read-suppressed-form-end content (+ start 2)))))
+      (unless feature-end
+        (return start))
+      (setf start (skip-insignificant-content content feature-end)))))
+
+(defun top-level-form-heads (content)
+  "Indexes where the top-level forms of CONTENT start, as the reader delimits
+them. Stops at the first form that does not read."
+  (let ((offset 0)
+        (heads '()))
+    (loop
+      (setf offset (skip-insignificant-content content offset))
+      (when (>= offset (length content))
+        (return))
+      (let ((end (ignore-errors (read-suppressed-form-end content offset))))
+        (unless (and end (> end offset))
+          (return))
+        (push (conditional-form-head content offset) heads)
+        (setf offset end)))
+    (nreverse heads)))
+
+(defun defining-operator-name-p (operator-name)
+  (and (>= (length operator-name) 3)
+       (string= "DEF" operator-name :end2 3)))
+
+(defun definition-candidate-heads (content name)
+  "Top-level forms of CONTENT with a DEF... operator that name NAME."
+  (loop for head in (top-level-form-heads content)
+        when (multiple-value-bind (form-name operator-name)
+                 (form-defined-name content head)
+               (and form-name
+                    (string= form-name name)
+                    (defining-operator-name-p operator-name)))
+          collect head))
+
+(defun locate-definition-start (content anchor name file-state)
+  "Index in CONTENT of the form to treat as the definition of NAME, which the
+image places at ANCHOR, or NIL when that cannot be confirmed.
+
+The image's location goes stale when the file is edited without loading it
+again, so the form at ANCHOR is only taken when it names NAME. Otherwise the
+single top-level defining form that names NAME is taken. A definition made by
+a form that does not name it (a defstruct accessor, a macro's expansion) is
+taken on the image's word, unless FILE-STATE says the file changed after it
+was loaded (:changed), or says nothing (not :unchanged) and no top-level
+form starts at ANCHOR."
+  (if (or (null name)
+          (equal name (form-defined-name content anchor)))
+      anchor
+      (let ((candidates (definition-candidate-heads content name)))
+        (cond
+          ((and candidates (null (rest candidates)))
+           (first candidates))
+          ((eq file-state :unchanged)
+           anchor)
+          ((eq file-state :changed)
+           nil)
+          ((member anchor (top-level-form-heads content))
+           anchor)
+          (t
+           nil)))))
+
+(defun signal-unconfirmed-definition (symbol-name location file-name file-state)
+  (error 'unconfirmed-definition
+         :message (format nil "Cannot confirm the definition of ~A at ~A: the form there does not define it~:[~;, and the file changed after it was loaded~]. Load the file again (spectacl recompile-file ~A), then retry."
+                          symbol-name
+                          (location-string-for-error location)
+                          (eq file-state :changed)
+                          file-name)))
+
+(defun source-form-data-at-location (location &key symbol name file-state)
+  "Values describing the form to act on for the definition the image places
+at LOCATION: file, offset, line, column, file content, start, end and text.
+With SYMBOL (a canonical symbol name) or NAME, the form is confirmed or
+found by name first; see LOCATE-DEFINITION-START."
   (multiple-value-bind (file-name raw-offset)
-      (source-location-file-and-offset location-string)
-    (let ((content (read-source-file-string file-name location-string)))
-      (let* ((anchor (local-source-index raw-offset))
-             (start (skip-insignificant-content content anchor)))
-        (when (>= start (length content))
-          (signal-runtime-error "Malformed source location: ~A" location-string))
-        (let ((end (scan-top-level-form-end content start location-string)))
-          (source-form-values file-name content start end))))))
+      (source-location-file-and-offset location)
+    (let* ((content (read-source-file-string file-name
+                                             (location-string-for-error location)))
+           (anchor (skip-insignificant-content content
+                                               (local-source-index raw-offset)))
+           (name (or name
+                     (and symbol (canonical-symbol-name-part symbol))))
+           (start (locate-definition-start content anchor name file-state)))
+      (unless start
+        (signal-unconfirmed-definition symbol location file-name file-state))
+      (when (>= start (length content))
+        (signal-runtime-error "Malformed source location: ~A"
+                              (location-string-for-error location)))
+      (let ((end (scan-top-level-form-end
+                  content
+                  start
+                  (location-string-for-error location))))
+        (source-form-values file-name content start end)))))
+
+(defun target-source-form-data (target)
+  "SOURCE-FORM-DATA-AT-LOCATION for a source-location target response."
+  (source-form-data-at-location (getf target :location)
+                                :symbol (getf target :symbol)
+                                :name (getf target :name)
+                                :file-state (getf target :file-state)))
+
+(defun confirmed-source-location (location name)
+  "LOCATION (a :file/:offset plist), moved to the single defining form that
+names NAME when the form at LOCATION does not. For reporting: never refuses,
+and returns LOCATION unchanged when its file cannot be read here."
+  (or (ignore-errors
+       (let* ((file-name (getf location :file))
+              (offset (getf location :offset))
+              (content (and file-name offset name
+                            (uiop:read-file-string file-name))))
+         (when content
+           (let* ((anchor (skip-insignificant-content content
+                                                      (local-source-index offset)))
+                  (start (locate-definition-start content anchor name :unchanged)))
+             (if (= start anchor)
+                 location
+                 (make-source-location :file file-name
+                                       :offset (1+ start)))))))
+      location))
 
 (defun ensure-single-top-level-form-tail (content start next-offset input-path)
   (let ((tail (skip-insignificant-content content next-offset)))
@@ -309,18 +493,6 @@ Signals the reader's error for an incomplete form."
     (loop for character = (read-char stream nil nil)
           while character
           do (write-char character output))))
-
-(defvar *source-data-readtable*
-  (let ((readtable (copy-readtable nil)))
-    (set-dispatch-macro-character
-     #\# #\.
-     (lambda (stream subchar argument)
-       (declare (ignore subchar argument))
-       (list :read-time-eval (read stream t nil t)))
-     readtable)
-    readtable)
-  "Readtable for reading source forms as data in the CLI: #.FORM reads as
-(:read-time-eval FORM) and is never evaluated.")
 
 (defun read-source-form-from-string (content start)
   (let ((*readtable* *source-data-readtable*))

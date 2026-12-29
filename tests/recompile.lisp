@@ -352,3 +352,94 @@
          (is (string= "" stderr))
          (is (search "(char= c #\\\\)))" (second forms)))
          (is-false (search "defun after" (second forms))))))))
+
+(defparameter *shifted-source*
+  (format nil "(in-package #:cl-user)~%~%(defvar *added* 2)~%~%(define-condition neighbour (error) ())~%~%(defun smoke-target ()~%  :new)~%"))
+
+(defun shifted-source-offset (needle)
+  (1+ (search needle *shifted-source*)))
+
+(test locate-definition-start-confirms-or-finds-by-name
+  (let* ((content *shifted-source*)
+         (neighbour (search "(define-condition" content))
+         (target (search "(defun smoke-target" content))
+         (inside (search "(error)" content)))
+    ;; The form at the anchor names the symbol.
+    (is (= target (spectacl::locate-definition-start content target "SMOKE-TARGET" :changed)))
+    ;; A neighbour is there: the single defining form with that name is found.
+    (is (= target (spectacl::locate-definition-start content neighbour "SMOKE-TARGET" :changed)))
+    (is (= target (spectacl::locate-definition-start content neighbour "SMOKE-TARGET" :unchanged)))
+    (is (= target (spectacl::locate-definition-start content inside "SMOKE-TARGET" nil)))
+    ;; No form names it (a defstruct accessor, a macro's expansion): the
+    ;; image's word counts unless the file changed.
+    (is (= neighbour (spectacl::locate-definition-start content neighbour "NEIGHBOUR-P" :unchanged)))
+    (is (= neighbour (spectacl::locate-definition-start content neighbour "NEIGHBOUR-P" :unknown)))
+    (is (null (spectacl::locate-definition-start content neighbour "NEIGHBOUR-P" :changed)))
+    (is (null (spectacl::locate-definition-start content inside "NEIGHBOUR-P" :unknown)))
+    ;; Two forms name it: no guess.
+    (let ((twice (format nil "~A~%(defmethod smoke-target :after ())~%" content)))
+      (is (null (spectacl::locate-definition-start twice neighbour "SMOKE-TARGET" :changed))))))
+
+(test form-defined-name-reads-only-the-head
+  (flet ((name (text)
+           (multiple-value-list (spectacl::form-defined-name text 0))))
+    (is (equal '("FOO" "DEFUN") (name "(defun foo () #.(error \"not evaluated\"))")))
+    (is (equal '("FOO" "DEFUN") (name "(defun (setf foo) (value) value)")))
+    (is (equal '("POINT" "DEFSTRUCT") (name "(defstruct (point (:conc-name p-)) x y)")))
+    (is (equal '("FOO" "DEFMETHOD") (name "(defmethod other-package:foo ((x t)))")))
+    (is (equal '(nil) (name "(let ((x 1)) x)")))
+    (is (equal '(nil) (name "()")))
+    (is (equal '(nil) (name "foo")))))
+
+(test recompile-command-finds-moved-definition-by-name
+  (call-main-with-temp-source
+   *shifted-source*
+   (lambda (path)
+     ;; The image still places SMOKE-TARGET where the neighbour now is.
+     (let ((location (format nil "~A:~D" (namestring path)
+                             (shifted-source-offset "(define-condition"))))
+       (multiple-value-bind (exit-code stdout stderr forms)
+           (capture-main-run-with-scripted-slynk
+            '("recompile" "smoke-target")
+            (list (list :value `(:status :ok
+                                 :symbol "CL-USER::SMOKE-TARGET"
+                                 :name "SMOKE-TARGET"
+                                 :location ,location
+                                 :file-state :changed))
+                  (list :value '(:status :ok :successp t :duration 0.1 :notes nil))))
+         (is (= 0 exit-code))
+         (is (string= (format nil "Recompiled CL-USER::SMOKE-TARGET~%") stdout))
+         (is (string= "" stderr))
+         (is (search "defun smoke-target" (second forms)))
+         (is-false (search "define-condition" (second forms)))
+         (is (search (format nil ":POSITION ~D" (shifted-source-offset "(defun smoke-target"))
+                     (second forms))))))))
+
+(test recompile-command-refuses-unconfirmed-definition
+  (call-main-with-temp-source
+   *shifted-source*
+   (lambda (path)
+     (let ((location (format nil "~A:~D" (namestring path)
+                             (shifted-source-offset "(define-condition")))
+           (target `(:status :ok
+                     :symbol "CL-USER::NEIGHBOUR-P"
+                     :name "NEIGHBOUR-P"
+                     :file-state :changed)))
+       (multiple-value-bind (exit-code stdout stderr forms)
+           (capture-main-run-with-scripted-slynk
+            '("recompile" "neighbour-p")
+            (list (list :value (append target (list :location location)))))
+         (is (= 1 exit-code))
+         (is (string= "" stdout))
+         (is (search "Cannot confirm the definition of CL-USER::NEIGHBOUR-P" stderr))
+         (is (search "the file changed after it was loaded" stderr))
+         (is (search "recompile-file" stderr))
+         (is (= 1 (length forms))))
+       (multiple-value-bind (exit-code stdout stderr)
+           (capture-main-run-with-scripted-slynk
+            '("--format" "json" "recompile" "neighbour-p")
+            (list (list :value (append target (list :location location)))))
+         (is (= 1 exit-code))
+         (is (string= "" stderr))
+         (is (search "\"status\":\"stale-source\"" stdout))
+         (is (search "\"reason\":\"definition-not-confirmed\"" stdout)))))))

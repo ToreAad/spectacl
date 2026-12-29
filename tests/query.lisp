@@ -520,3 +520,26 @@
     (is (equal '((:file "/src/a.lisp" :offset 27)
                  (:file "/src/b.lisp" :offset 7))
                (evaluate-query-remote-form form)))))
+
+(test find-definition-reports-moved-definition
+  (call-main-with-temp-source
+   (format nil "(defvar *added* 2)~%~%(define-condition neighbour (error) ())~%~%(defun smoke-target ()~%  :new)~%")
+   (lambda (path)
+     (let* ((file (namestring path))
+            (content (uiop:read-file-string path)))
+       (multiple-value-bind (exit-code stdout stderr)
+           (call-main-with-stub
+            '("find-definition" "smoke-target")
+            (lambda (host port form &key package-name)
+              (declare (ignore host port form package-name))
+              (values ""
+                      (prin1-to-string
+                       `(:status :ok
+                         :name "SMOKE-TARGET"
+                         :locations ((:file ,file
+                                      :offset ,(1+ (search "(define-condition" content))))))
+                      '())))
+         (is (= 0 exit-code))
+         (is (string= "" stderr))
+         (is (string= (format nil "~A:~D~%" file (1+ (search "(defun smoke-target" content)))
+                      stdout)))))))

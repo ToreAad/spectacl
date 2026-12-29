@@ -146,6 +146,7 @@ Top-level statuses are normalized to:
 - `:ok`
 - `:not-found`
 - `:no-source`
+- `:stale-source`
 - `:unsupported`
 - `:read-error`
 - `:eval-error`
@@ -482,10 +483,41 @@ Structured editing operates on symbols as units rather than line ranges. The
 general flow for all edit commands is:
 
 1. Resolve symbol → source location (file + offset) via `find-definition`
-2. Find the form boundaries by reading from the offset (see below)
-3. Perform file I/O locally in the CLI process (the image is not involved in
+2. Confirm that the form at the offset defines the symbol, or find the form
+   that does (see Stale Locations)
+3. Find the form boundaries by reading from its start (see below)
+4. Perform file I/O locally in the CLI process (the image is not involved in
    writing)
-4. Optionally trigger recompilation of the modified form
+5. Optionally trigger recompilation of the modified form
+
+#### Stale Locations
+
+The image's location for a definition describes the file as it was loaded.
+For a definition loaded from a file, Slynk derives the position from the
+form's index in the file as it is now, so a top-level form added or removed
+above it moves the location onto a neighbour; for a form compiled from a
+string the position is a character offset that any edit above it shifts.
+
+`recompile` and the edit commands therefore decide which form to act on like
+this, using the symbol's name and the form's first two elements:
+
+1. The form at the reported offset, when its second element names the symbol
+   (`name`, `(setf name)`, or `(name option...)` as in `defstruct`).
+2. Otherwise the single top-level form in the file whose operator starts with
+   `def` and that names the symbol.
+3. Otherwise the form at the reported offset, on the image's word: the
+   definition comes from a form that does not name it (a `defstruct`
+   accessor, a macro's expansion). This is only done when the image recorded
+   the same write date for the file as it has now, or, when the image has no
+   write date for the definition, when a top-level form starts at the offset.
+4. Otherwise nothing is done: status `:stale-source`, reason
+   `:definition-not-confirmed`, exit code 1, with the advice to run
+   `recompile-file`.
+
+`find-definition` and `symbol-info` apply steps 1 and 2 to the locations they
+report and otherwise report the image's location unchanged. File write dates
+have a resolution of one second, so step 3 can still trust a file edited in
+the second it was loaded.
 
 #### Form Boundary Detection
 

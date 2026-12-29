@@ -151,6 +151,7 @@ The normalized status set is:
 - `ok`
 - `not-found`
 - `no-source`
+- `stale-source`
 - `unsupported`
 - `read-error`
 - `eval-error`
@@ -223,6 +224,21 @@ Every remote call has a default timeout of 5 minutes (`--timeout-ms <ms>`,
 `SPECTACL_TIMEOUT_MS`; `none` disables it). A timeout ends the command with a
 `transport-failed` / `timeout` result; the evaluation itself may still be
 running in the image.
+
+### Files edited since they were loaded
+
+The image remembers where a definition was when its file was loaded. After
+the file is edited without loading it again, that place can hold a different
+form. `recompile`, `replace-symbol`, `insert-before` and `insert-after`
+therefore check that the form there names the symbol; if it does not, they
+use the one top-level `def...` form in the file that does. `find-definition`
+and `symbol-info` report that form's location too.
+
+When neither works (a definition made by a form that does not name it, such
+as a `defstruct` accessor, in a file that changed after it was loaded), the
+command changes nothing and exits 1 with status `stale-source` (reason
+`definition-not-confirmed`). `recompile-file <file>` brings the image and the
+file back in step.
 
 ### Output limits
 

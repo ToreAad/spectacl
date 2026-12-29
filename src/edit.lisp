@@ -670,7 +670,7 @@
      (emit-edit-ok-text result))
     (:compile-failed
      (signal-edit-compilation-failure result))
-    (:read-error
+    ((:read-error :stale-source)
      (signal-runtime-error "~A" (getf result :message)))
     (t
      (emit-text (getf result :message)))))
@@ -713,7 +713,7 @@
 
 (defun prepare-edit-plan (command-name options target new-form-file)
   (multiple-value-bind (source-file offset line column content start end form-text)
-      (source-form-data-at-location (getf target :location))
+      (target-source-form-data target)
     (declare (ignore offset line column))
     (let* ((target-symbol (getf target :symbol))
            (package-name (target-symbol-package-name target-symbol))
@@ -794,17 +794,25 @@ back in line with the file. Inserted forms cannot be unloaded this way."
                                       (make-source-location-target-form symbol-name
                                                                         (cli-context-package context)))))
       (if (eq (normalize-response-status target) :ok)
-          (let ((plan (if (machine-readable-format-p context)
-                          (handler-case
-                              (prepare-edit-plan command-name options target new-form-file)
-                            (spectacl-error (condition)
+          (let ((plan (handler-case
+                          (prepare-edit-plan command-name options target new-form-file)
+                        (unconfirmed-definition (condition)
+                          (return-from apply-edit-command
+                            (emit-command-result
+                             context
+                             (stale-source-command-result command-name
+                                                          symbol-name
+                                                          condition)
+                             #'emit-edit-text)))
+                        (spectacl-error (condition)
+                          (if (machine-readable-format-p context)
                               (return-from apply-edit-command
                                 (emit-edit-read-error context
                                                       command-name
                                                       symbol-name
                                                       target
-                                                      condition))))
-                          (prepare-edit-plan command-name options target new-form-file))))
+                                                      condition))
+                              (error condition))))))
             (emit-command-result
              context
              (execute-edit-plan context plan)

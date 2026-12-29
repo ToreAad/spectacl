@@ -167,6 +167,43 @@
               (mapcar (lambda (entry) (location-source (second entry)))
                       definitions)))))
 
+(defun remote-helper-definition-file-state-definition ()
+  '(definition-file-state (symbol file-name)
+    ;; :unchanged when every definition of SYMBOL recorded for FILE-NAME was
+    ;; made from the file as it is now, :changed when one was not, :unknown
+    ;; when the image has no write date to compare (a form compiled from a
+    ;; string, or no SB-INTROSPECT).
+    (flet ((introspect (name)
+             (let* ((package (find-package "SB-INTROSPECT"))
+                    (function-name (and package (find-symbol name package))))
+               (and function-name
+                    (fboundp function-name)
+                    (symbol-function function-name)))))
+      (let ((find-sources (introspect "FIND-DEFINITION-SOURCES-BY-NAME"))
+            (source-pathname (introspect "DEFINITION-SOURCE-PATHNAME"))
+            (source-write-date (introspect "DEFINITION-SOURCE-FILE-WRITE-DATE"))
+            (current (ignore-errors (file-write-date file-name)))
+            (dates '()))
+        (when (and find-sources source-pathname source-write-date current)
+          (dolist (type '(:variable :constant :function :generic-function
+                          :method :macro :class :structure :condition :type
+                          :compiler-macro :setf-expander :symbol-macro
+                          :method-combination))
+            (dolist (source (ignore-errors (funcall find-sources symbol type)))
+              (let ((pathname (ignore-errors (funcall source-pathname source)))
+                    (date (ignore-errors (funcall source-write-date source))))
+                (when (and pathname
+                           date
+                           (equal file-name
+                                  (ignore-errors
+                                    (namestring
+                                     (translate-logical-pathname pathname)))))
+                  (push date dates))))))
+        (cond
+          ((null dates) :unknown)
+          ((every (lambda (date) (= date current)) dates) :unchanged)
+          (t :changed))))))
+
 (defun remote-helper-xref-references-definition ()
   '(xref-references (symbol)
     (let ((xrefs (call-remote "SLYNK"
@@ -190,6 +227,7 @@
         (remote-helper-location-offset-definition)
         (remote-helper-location-source-definition)
         (remote-helper-definition-locations-definition)
+        (remote-helper-definition-file-state-definition)
         (remote-helper-xref-references-definition)))
 
 (defun remote-helper-form (body-form)
@@ -484,7 +522,9 @@
       ((null resolved-symbol)
        '(:status :symbol-not-found))
       (t
-       (list :status :ok :locations (definition-locations resolved-symbol))))))
+       (list :status :ok
+             :name (symbol-name resolved-symbol)
+             :locations (definition-locations resolved-symbol))))))
 
 (defun make-source-location-target-form (symbol-name default-package)
   (make-symbol-query-form
@@ -498,7 +538,10 @@
          (if location
              (list :status :ok
                    :symbol (canonical-symbol-name resolved-symbol)
-                   :location location)
+                   :name (symbol-name resolved-symbol)
+                   :location location
+                   :file-state (definition-file-state resolved-symbol
+                                                      (getf location :file)))
              '(:status :no-source-location)))))))
 
 (defun make-find-refs-form (symbol-name default-package)
@@ -841,7 +884,11 @@
 (defun find-definition-command-result (symbol-name response)
   (case (normalize-response-status response)
     (:ok
-     (let ((locations (normalize-location-list (getf response :locations))))
+     (let ((locations (normalize-location-list
+                       (mapcar (lambda (location)
+                                 (confirmed-source-location location
+                                                            (getf response :name)))
+                               (getf response :locations)))))
        (if locations
            (make-command-result
             "find-definition"

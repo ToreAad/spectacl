@@ -1066,13 +1066,25 @@
     (t
      (emit-text (getf result :message)))))
 
+(defun symbol-info-record-with-confirmed-source (record)
+  (let ((source (getf record :source)))
+    (if (and source (getf record :symbol))
+        (append (plist-remove-key record :source)
+                (list :source (confirmed-source-location
+                               source
+                               (canonical-symbol-name-part
+                                (getf record :symbol)))))
+        record)))
+
 (defun symbol-info-command-result (symbol-name response)
   (case (normalize-response-status response)
     (:ok
      (make-command-result
       "symbol-info"
       :ok
-      :result (normalize-structured-record (getf response :record))))
+      :result (normalize-structured-record
+               (symbol-info-record-with-confirmed-source
+                (getf response :record)))))
     (:symbol-not-found
      (make-command-result
       "symbol-info"

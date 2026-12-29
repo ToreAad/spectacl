@@ -86,7 +86,10 @@ spectacl replace-symbol --recompile --rollback-on-compile-failure my-app::run-jo
 - The new-form file holds exactly one top-level form; `--stdin` works too.
 - **`insert-before` and `insert-after` do not load the inserted form**, even with
   `--recompile`, which recompiles the neighbouring definition. Run
-  `recompile-file` after an insert, before using the form or editing further.
+  `recompile-file` after an insert, before using the form.
+- After a file is edited without loading it, `recompile` and the edit commands
+  find a definition by its name. If one answers "Cannot confirm the definition",
+  nothing was changed: run `recompile-file` on that file, then retry.
 - `defvar` keeps its existing value on reload; `defparameter` is reset.
 - A new file must also be added to the system's `.asd`.
 - Then verify: `eval` a call to the changed code, and run the project's tests.

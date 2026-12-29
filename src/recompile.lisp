@@ -218,6 +218,8 @@ image): compile-string-for-emacs reads the form in *BUFFER-PACKAGE*."
      (signal-compilation-failure result))
     (:load-failed
      (signal-load-failure result))
+    (:stale-source
+     (signal-runtime-error "~A" (getf result :message)))
     (t
      (emit-text (getf result :message)))))
 
@@ -240,12 +242,21 @@ image): compile-string-for-emacs reads the form in *BUFFER-PACKAGE*."
     (t
      (signal-runtime-error "Unexpected recompile target response: ~S" target))))
 
+(defun stale-source-command-result (command symbol-name condition)
+  "Result for a definition whose form could not be confirmed in its file."
+  (make-command-result
+   command
+   :stale-source
+   :reason :definition-not-confirmed
+   :message (spectacl-error-message condition)
+   :result (list :symbol symbol-name)))
+
 (defun emit-recompile-target-text (result)
   (emit-text (getf result :message)))
 
 (defun recompile-target-symbol-result (context target)
   (multiple-value-bind (source-file offset line column content start end form-text)
-      (source-form-data-at-location (getf target :location))
+      (target-source-form-data target)
     (declare (ignore end))
     (make-recompile-operation-result
      "recompile"
@@ -285,7 +296,9 @@ image): compile-string-for-emacs reads the form in *BUFFER-PACKAGE*."
     (if (eq (normalize-response-status target) :ok)
         (emit-command-result
          context
-         (recompile-target-symbol-result context target)
+         (handler-case (recompile-target-symbol-result context target)
+           (unconfirmed-definition (condition)
+             (stale-source-command-result "recompile" symbol-name condition)))
          #'emit-compilation-text)
         (emit-command-result
          context

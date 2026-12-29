@@ -4,6 +4,7 @@
   '((:ok . 0)
     (:not-found . 0)
     (:no-source . 0)
+    (:stale-source . 1)
     (:no-debugger . 1)
     (:session-not-found . 1)
     (:frame-not-found . 1)
