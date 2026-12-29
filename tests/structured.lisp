@@ -203,7 +203,7 @@
                                     :raw-source (list :pathname (namestring path)
                                                       :character-offset nil
                                                       :form-path '(0)))
-                       :records (list '(:slot "ITEMS" :boundp t :value (1 2))
+                       :records (list '(:slot "ITEMS" :boundp t :value "(1 2)")
                                       '(:slot "ERRORS" :boundp nil)))
                       '())))
          (is (= 0 exit-code))
@@ -614,3 +614,90 @@
          (text (prin1-to-string response)))
     (is (eq :ok (getf response :status)))
     (is (search "(SETF SETF-WRITER-FIXTURE-LEVEL)" text))))
+
+(test json-validator-knows-json
+  (dolist (text '("{\"a\":[1,-2.5,1.0e20,true,false,null,\"x\\u001B\\n\"]}" "[]" "{}" "0" "\"\""))
+    (is (json-text-valid-p text)))
+  (dolist (text (list "1/3" "1.5d0" "{\"a\":1/3}" "[1,]" "{\"a\"}" "01" "nil" "[1] 2"
+                      (format nil "\"~C\"" (code-char 27))))
+    (is-false (json-text-valid-p text))))
+
+(test json-numbers-and-strings-are-valid-json
+  (flet ((json (value)
+           (spectacl::encode-json-string (list :value value))))
+    (is (string= "{\"value\":3}" (json 3)))
+    (is (string= "{\"value\":255}" (let ((*print-base* 16) (*print-radix* t)) (json 255))))
+    (is (string= "{\"value\":1.5}" (json 1.5)))
+    (is (string= "{\"value\":1.5}" (json 1.5d0)))
+    (is (string= "{\"value\":3.141592653589793}" (json pi)))
+    (is (string= "{\"value\":\"1/3\"}" (json 1/3)))
+    (is (string= "{\"value\":\"#C(1 2)\"}" (json #c(1 2))))
+    (is (string= "{\"value\":\"a\\u001Bb\\u0000\"}"
+                 (json (format nil "a~Cb~C" (code-char 27) (code-char 0)))))
+    (dolist (value (list 0 -7 1.5 -1.5d0 1d20 1d-7 1e30 pi 1/3 #c(1 2)
+                         sb-ext:double-float-positive-infinity
+                         (format nil "~C[31mred~C[0m" (code-char 27) (code-char 27))
+                         (coerce (loop for code below 40 collect (code-char code)) 'string)))
+      (is (json-text-valid-p (json value))))))
+
+(defstruct structured-test-point x y)
+
+(test bounded-value-is-text-and-is-never-read-back
+  (call-with-read-eval-sentinel
+   (lambda (sentinel)
+     (let ((values (eval
+                    (read-from-string
+                     (spectacl::make-structured-query-form
+                      `(mapcar (function spectacl::bounded-value)
+                               (list 1/3
+                                     1.5d0
+                                     (list "a" "b")
+                                     (make-structured-test-point :x 1 :y 2)
+                                     ',(make-symbol "#.(setf cl-user::*spectacl-read-eval-sentinel* :changed)")
+                                     (loop for i below 100 collect i))))))))
+       (is (every #'stringp values))
+       (is (string= "1/3" (first values)))
+       (is (string= "1.5d0" (second values)))
+       (is (string= "(\"a\" \"b\")" (third values)))
+       (is (search "STRUCTURED-TEST-POINT" (fourth values)))
+       (is (search " ...)" (sixth values)))
+       (is (eq :unchanged (symbol-value sentinel)))))))
+
+(test symbol-info-json-carries-the-value-as-text
+  (dolist (value '("1/3" "1.5d0" "#S(MY-APP::POINT :X 1 :Y 2)" "(\"a\" \"b\")" "NIL"))
+    (multiple-value-bind (exit-code stdout stderr)
+        (call-main-with-stub
+         '("--format" "json" "symbol-info" "my-app::*thing*")
+         (lambda (host port form &key package-name)
+           (declare (ignore host port form package-name))
+           (values ""
+                   (make-printed-response
+                    :status :ok
+                    :record (list :symbol "MY-APP::*THING*"
+                                  :package "MY-APP"
+                                  :visibility :internal
+                                  :kinds '(:variable)
+                                  :boundp t
+                                  :fboundp nil
+                                  :value value))
+                   '())))
+      (is (= 0 exit-code))
+      (is (string= "" stderr))
+      (is (json-text-valid-p stdout))
+      (is (search (format nil "\"value\":~A" (spectacl::encode-json-string value))
+                  stdout)))))
+
+(test query-ignores-output-printed-in-the-image
+  (multiple-value-bind (exit-code stdout stderr)
+      (call-main-with-stub
+       '("class-of" "(progn (print :side) 42)")
+       (lambda (host port form &key package-name)
+         (declare (ignore host port form package-name))
+         (values (format nil "~%:SIDE ")
+                 (make-printed-response
+                  :status :ok
+                  :record (list :class "COMMON-LISP:FIXNUM"))
+                 '())))
+    (is (= 0 exit-code))
+    (is (string= (format nil "Class COMMON-LISP:FIXNUM~%") stdout))
+    (is (string= "" stderr))))

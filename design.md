@@ -322,7 +322,7 @@ The command should gather, where applicable:
 - Kinds (`:variable`, `:constant`, `:function`, `:generic-function`, `:macro`,
   `:special-operator`, `:class`)
 - `boundp` / `fboundp`
-- Current value for bound variables and constants
+- Current value for bound variables and constants, as printed text
 - Function arglist for callable symbols
 - Function or variable documentation
 - Source location
@@ -336,7 +336,7 @@ $ spectacl symbol-info my-project:*default-limit*
  :visibility :external
  :kinds (:variable)
  :boundp t
- :value 100
+ :value "100"
  :documentation "Default processing limit."
  :source "/home/user/my-project/src/config.lisp:128")
 ```
@@ -683,6 +683,14 @@ deterministic to parse. In particular:
 - A single logical result is printed as one property list
 - Result sets are printed as one property list per line
 - `:source` values use the same `file:offset` convention as `find-definition`
+- A value from the image (`:value` in `symbol-info` and `slots`) is the text
+  `prin1` gives for it, as in `eval`. It is never read back, in the image or
+  in the CLI: a printed object need not be readable, and reading can run code
+- In JSON, integers and finite floats are numbers; a ratio, a complex number,
+  an infinity or a NaN is a string holding its printed form. Control
+  characters in strings are written as `\uXXXX`
+- Text a helper query prints to standard output in the image is dropped; only
+  `eval` reports output
 - Values should be rendered under conservative print settings so large objects
   do not flood stdout (`*print-length*`, `*print-level*`)
 - Commands should prefer summary renderings of values over unreadable object

@@ -176,6 +176,10 @@ Machine-readable coverage in this pass includes:
 Commands outside that set keep their existing text behavior and return an
 explicit `unsupported` envelope under `--format lisp|json`.
 
+`value` in `symbol-info` and `slots` is the value's printed text (a string),
+as in `eval`: `"100"`, `"1/3"`, `"#S(POINT :X 1 :Y 2)"`. Text that a query
+prints in the image is dropped; only `eval` reports output.
+
 ### eval envelope
 
 Under `--format lisp|json`, `eval` reads one form in the image (in

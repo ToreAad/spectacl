@@ -910,6 +910,46 @@ failures are written to stdout)."
        (smoketest-command-arguments "eval" (owned-symbol-count-form "COMMON-LISP-USER"))
        (lambda (stdout) (string= stdout cl-user-before))))))
 
+(defun run-json-values-smoke-test ()
+  ;; Values come back as printed text, whatever they are, and the JSON
+  ;; around them stays valid.
+  (let* ((suffix (string-upcase (smoke-suffix)))
+         (struct (format nil "SMOKE-POINT-~A" suffix)))
+    (flet ((variable (kind)
+             (format nil "cl-user::*smoke-~A-~A*" kind suffix)))
+      (assert-cli-success
+       "Define variables holding awkward values"
+       (smoketest-command-arguments
+        "eval"
+        (format nil "(progn (defstruct ~A x y) (defvar ~A 1/3) (defvar ~A 1.5d0) (defvar ~A (make-~A :x 1 :y 2)) (defvar ~A (list \"a\" \"b\")) :variables-made)"
+                struct (variable "ratio") (variable "double") (variable "struct")
+                struct (variable "strings")))
+       (lambda (stdout) (search "VARIABLES-MADE" stdout)))
+      (loop for (kind expected) in `(("ratio" "\"value\":\"1/3\"")
+                                     ("double" "\"value\":\"1.5d0\"")
+                                     ("struct" ,(format nil "\"value\":\"#S(~A :X 1 :Y 2)\"" struct))
+                                     ("strings" "\"value\":\"(\\\"a\\\" \\\"b\\\")\""))
+            do (assert-cli-exit
+                (format nil "JSON symbol-info of a ~A" kind)
+                (smoketest-command-arguments "--format" "json" "symbol-info" (variable kind))
+                0
+                (lambda (stdout) (search expected stdout))))
+      (assert-cli-success
+       "Text symbol-info of a struct"
+       (smoketest-command-arguments "symbol-info" (variable "struct"))
+       (lambda (stdout) (search (format nil "Value: #S(~A :X 1 :Y 2)" struct) stdout)))
+      (assert-cli-exit
+       "JSON eval output with a control character"
+       (smoketest-command-arguments "--format" "json" "eval" "(princ (code-char 27))")
+       0
+       (lambda (stdout)
+         (and (search "\"output\":\"\\u001B\"" stdout)
+              (not (find (code-char 27) stdout)))))
+      (assert-cli-success
+       "Class-of a form that prints"
+       (smoketest-command-arguments "class-of" "(progn (print :side) 42)")
+       (lambda (stdout) (search "Class COMMON-LISP:FIXNUM" stdout))))))
+
 (defparameter *smoke-groups*
   '(("basic" . run-basic-smoke-test)
     ("foreign-features" . run-foreign-features-smoke-test)
@@ -918,6 +958,7 @@ failures are written to stdout)."
     ("read-only" . run-read-only-smoke-test)
     ("find-source" . run-find-source-smoke-test)
     ("hostile-package" . run-hostile-package-smoke-test)
+    ("json-values" . run-json-values-smoke-test)
     ("risky-fixture" . run-risky-fixture-introspection-smoke-test)
     ("recompile" . run-recompile-workflow-smoke-test)
     ("stale-source" . run-stale-source-smoke-test)

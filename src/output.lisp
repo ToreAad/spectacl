@@ -163,8 +163,30 @@ value is true when something was cut."
              (#\Tab
               (write-string "\\t" stream))
              (t
-              (write-char character stream))))
+              (if (< (char-code character) 32)
+                  (format stream "\\u~4,'0X" (char-code character))
+                  (write-char character stream)))))
   (write-char #\" stream))
+
+(defun json-float-text (value)
+  "VALUE, a finite float, as a JSON number: no exponent marker such as d0."
+  (let ((*read-default-float-format* (type-of value)))
+    (prin1-to-string value)))
+
+(defun write-json-number (value stream)
+  "Integers and finite floats are JSON numbers. A ratio, a complex number,
+an infinity or a NaN has no JSON number, so its printed form is a string."
+  (cond
+    ((integerp value)
+     (let ((*print-base* 10)
+           (*print-radix* nil))
+       (princ value stream)))
+    ((and (floatp value)
+          (not (sb-ext:float-infinity-p value))
+          (not (sb-ext:float-nan-p value)))
+     (write-string (json-float-text value) stream))
+    (t
+     (write-json-string (prin1-to-string value) stream))))
 
 (defun write-json-list (items stream)
   (write-char #\[ stream)
@@ -198,7 +220,7 @@ value is true when something was cut."
     ((stringp value)
      (write-json-string value stream))
     ((numberp value)
-     (princ value stream))
+     (write-json-number value stream))
     ((eq value t)
      (write-string "true" stream))
     ((null value)

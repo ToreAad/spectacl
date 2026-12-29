@@ -27,20 +27,16 @@
        printed))))
 
 (defun execute-query-form (context form)
+  "Evaluate the helper form FORM in the image and return its value, read
+back. Whatever was printed to standard output meanwhile (by a user's form, a
+print-object method, a warning) is not part of the answer and is dropped."
   (multiple-value-bind (output value)
       (eval-with-slynk (cli-context-host context)
                        (cli-context-port context)
                        form
                        :package-name (cli-context-package context)
                        :timeout-ms (cli-context-timeout-ms context))
-    (unless (string= output "")
-      (signal-detailed-transport-error
-       :unexpected-output
-       (cli-context-transport-result context
-                                     :phase :query
-                                     :payload output)
-       "Unexpected output from remote query: ~A"
-       output))
+    (declare (ignore output))
     (parse-printed-object value context)))
 
 (defun normalize-response-status (response)

@@ -56,14 +56,16 @@
                (if (runtime-function "SB-MOP" symbol-name) t nil))
              symbol-names))
     (bounded-value (value)
+      ;; The value as text. It is never read back, here or in the CLI: a
+      ;; printed object need not be readable, and reading can run code.
       (let ((*print-length* ,+structured-value-print-length+)
             (*print-level* ,+structured-value-print-level+)
-            (*print-circle* nil))
-        (handler-case
-            (car (multiple-value-list
-                  (read-from-string (prin1-to-string value))))
+            (*print-circle* nil)
+            (*print-readably* nil)
+            (*print-pretty* nil))
+        (handler-case (prin1-to-string value)
           (error ()
-            (prin1-to-string value)))))))
+            "#<error printing value>"))))))
 
 (defun structured-symbol-core-helper-definitions ()
   '((symbol-visibility-keyword (symbol)
@@ -136,12 +138,11 @@
               (runtime-function "SB-MOP" "EQL-SPECIALIZER-OBJECT")
               (runtime-typep specializer "SB-MOP" "EQL-SPECIALIZER"))
          (format nil "(EQL ~A)"
-                 (prin1-to-string
-                  (bounded-value
-                   (call-runtime-function
-                    "SB-MOP"
-                    "EQL-SPECIALIZER-OBJECT"
-                    specializer)))))
+                 (bounded-value
+                  (call-runtime-function
+                   "SB-MOP"
+                   "EQL-SPECIALIZER-OBJECT"
+                   specializer))))
         (t
          (prin1-to-string specializer))))))
 
@@ -1106,7 +1107,7 @@
            (format nil "Boundp: ~A" (boolean-text (getf record :boundp)))
            (format nil "Fboundp: ~A" (boolean-text (getf record :fboundp)))
            (when (getf record :value)
-             (format nil "Value: ~S" (getf record :value)))
+             (format nil "Value: ~A" (getf record :value)))
            (when (getf record :arglist)
              (format nil "Arglist: ~A" (getf record :arglist)))
            (when (getf record :documentation)
@@ -1342,7 +1343,7 @@
    (format nil "slot ~A" (getf slot :slot))
    (format nil "boundp: ~A" (boolean-text (getf slot :boundp)))
    (when (getf slot :boundp)
-     (format nil "value: ~S" (getf slot :value)))))
+     (format nil "value: ~A" (getf slot :value)))))
 
 (defun slots-text-lines (class-record slot-records)
   (cons (make-joined-line
