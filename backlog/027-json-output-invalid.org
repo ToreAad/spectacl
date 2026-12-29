@@ -1,0 +1,35 @@
+#+TITLE: 027 JSON output can be invalid, and values round-trip badly
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+=--format json= always prints valid JSON, and a value from the image has one
+predictable shape.
+
+* Scope
+- =write-json-value= prints numbers with =princ=: a ratio becomes =1/3= and a
+  double float =1.5d0=, neither of which is JSON.
+- =write-json-string= escapes only the named control characters, so a raw
+  ESC (compiler output with colour codes) breaks the document.
+- =symbol-info= and =slots= send values through =bounded-value=, which reads
+  the printed value back in the image, and the CLI then reads it again. A
+  struct value makes the CLI fail (=#S(...)= of a type it does not have), a
+  list of two strings becomes a JSON object, and reading in the image can
+  run code (=#.=, struct constructors) in commands that =--read-only= allows.
+- Send values as printed strings, as =eval= does.
+
+* Acceptance criteria
+- =--format json symbol-info= parses as JSON for variables holding a ratio,
+  a double float, a struct and a list of strings; =value= is a string.
+- =--format json eval '(princ (code-char 27))'= parses as JSON.
+
+* Evidence
+- 2026-12-29: =symbol-info cl:pi= gave ="value":3.141592653589793d0=;
+  a variable holding =1/3= gave ="value":1/3=; one holding =("a" "b")= gave
+  ="value":{"a":"b"}=; one holding a struct failed with "Unable to parse
+  remote response: POINT is not a defined structure type"; eval output with
+  ESC was rejected by a JSON parser.

@@ -1,0 +1,25 @@
+#+TITLE: 034 Check that timeouts work on Windows
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+=--timeout-ms= bounds a call on Windows as it does on Linux.
+
+* Scope
+- =call-with-deadline= wraps blocking socket reads in =sb-ext:with-timeout=,
+  which relies on interrupting the thread. Whether that interrupts a blocked
+  read on SBCL for Windows is not known.
+- If it does not: give the socket stream a timeout (=socket-make-stream
+  :timeout=) or wait with =sb-sys:wait-until-fd-usable=.
+
+* Acceptance criteria
+- On Windows, =--timeout-ms 1000 eval '(sleep 10)'= returns after about a
+  second with =transport-failed= / =timeout=.
+
+* Evidence
+- 2026-12-29: raised in review from reading the code; not tested (no
+  Windows machine at hand).

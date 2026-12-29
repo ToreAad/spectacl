@@ -1,0 +1,26 @@
+#+TITLE: 031 Reduce the repetition in command definitions
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+Adding or changing a command touches one place, not four.
+
+* Scope
+- =src/structured.lisp= and =src/query.lisp= are about 3,000 lines of one
+  pattern per command: a form builder, a response-to-result mapper, a text
+  emitter and a handler. The symbol-not-found result block appears nine
+  times and the =--option= prefix check six.
+- Duplicates to merge: =maybe-append-field= and =maybe-add-field=; three
+  whitespace predicates; =long-option-p= and =command-option-argument-p=;
+  =normalize-note= in both recompile forms; =qualified-name= and
+  =canonical-symbol-name=; three aliases of one operator list.
+- A table-driven command definition (name, arguments, remote form, status
+  map, text emitter) would carry the shared parts.
+
+* Acceptance criteria
+- The shared status mappings and option parsing exist once.
+- Behaviour and output are unchanged; the existing tests pass unmodified.

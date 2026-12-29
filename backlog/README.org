@@ -107,3 +107,41 @@ Priority is given to deterministic machine-readable output, safer edit and recom
 | 020 | [[file:020-source-of-function-value.org][Find the source of a function value]]                      | DONE   |
 | 021 | [[file:021-cap-large-output.org][Cap and summarize large command output]]                   | DONE   |
 | 022 | [[file:022-text-eval-elides-strings.org][Text eval output elides long strings silently]]            | DONE   |
+
+* Fix what the December 2026 code review found
+:PROPERTIES:
+:STATUS: TODO
+:CREATED: 2026-12-29
+:END:
+
+** Context
+- A review of the whole repository on 2026-12-29 (spectacl =c4cb88d=) read all of =src/=, ran the unit suite (863 checks pass) and tested the built executable against a live Slynk image.
+- The read-only queries work well. The edit and recompile path can act on the wrong form or corrupt a file, the debugger inspection commands cannot see a debugger, and =--format json= can print invalid JSON.
+- None of this shows in the unit tests, which stub the transport and evaluate helper forms in the CLI's own image.
+
+** References
+- Edit and recompile path: src/source.lisp, src/edit.lisp, src/recompile.lisp
+- Remote helper forms: src/query.lisp, src/structured.lisp, src/eval.lisp
+- Output: src/output.lisp
+- Live checks: tools/smoketest-client.lisp
+
+** Planning notes
+- Order: 024 and 023 first, since they can change source files wrongly without saying so; then 026, 027 and 028, which make ordinary queries fail or mislead.
+- 025 needs a decision (remove the commands, or capture at the failure) before work starts.
+- 031 is a refactoring with no behaviour change; do it after the fixes so they are not rewritten twice.
+
+** Items
+| #   | Item                                                      | Status |
+|-----+-----------------------------------------------------------+--------|
+| 023 | [[file:023-edits-target-wrong-form.org][Edit and recompile commands can target the wrong form]]     | TODO   |
+| 024 | [[file:024-form-scanner-character-literals.org][Form scanner breaks on character literals]]                 | TODO   |
+| 025 | [[file:025-debugger-commands-see-no-debugger.org][Debugger inspection commands cannot see a debugger stop]]   | TODO   |
+| 026 | [[file:026-package-leaks-into-helper-code.org][--package changes how spectacl's own helper code is read]]  | TODO   |
+| 027 | [[file:027-json-output-invalid.org][JSON output can be invalid, and values round-trip badly]]   | TODO   |
+| 028 | [[file:028-form-output-fails-queries.org][Queries fail when the evaluated form prints]]               | TODO   |
+| 029 | [[file:029-timeout-leaves-work-running.org][A timed-out request keeps running in the image]]            | TODO   |
+| 030 | [[file:030-broken-pipe-unhandled-error.org][A closed stdout pipe prints an unhandled error]]            | TODO   |
+| 031 | [[file:031-command-definition-repetition.org][Reduce the repetition in command definitions]]              | TODO   |
+| 032 | [[file:032-tests-cannot-see-image-side-bugs.org][Unit tests cannot see image-side bugs]]                     | TODO   |
+| 033 | [[file:033-design-doc-drift.org][Bring design.md back in line with the implementation]]      | TODO   |
+| 034 | [[file:034-timeouts-on-windows.org][Check that timeouts work on Windows]]                       | TODO   |

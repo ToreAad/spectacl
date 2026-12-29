@@ -1,0 +1,23 @@
+#+TITLE: 030 A closed stdout pipe prints an unhandled error
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+=spectacl ... | head= ends quietly.
+
+* Scope
+- Writing to a closed pipe reaches the catch-all handler in =run-main=, which
+  prints "Unhandled error: Couldn't write to ... Broken pipe".
+- Treat a broken pipe on standard output as the reader having had enough:
+  no message, no further output.
+
+* Acceptance criteria
+- =spectacl list-package-symbols --all <big package> | head -5= prints five
+  lines and nothing on stderr.
+
+* Evidence
+- 2026-12-29: that pipeline printed the unhandled-error message.

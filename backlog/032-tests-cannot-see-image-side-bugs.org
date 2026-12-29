@@ -1,0 +1,23 @@
+#+TITLE: 032 Unit tests cannot see image-side bugs
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+A bug that only shows against a real image is caught by a test that runs
+against one.
+
+* Scope
+- The unit tests stub =eval-with-slynk= and evaluate helper forms in the
+  CLI's own image, where the =SPECTACL= package and its symbols exist. None
+  of 023 to 028 could fail there.
+- Each fix in this epic adds a smoke check. Beyond that: run the smoke
+  groups with =--package= set to a hostile package, and against a file edited
+  since it was loaded.
+
+* Acceptance criteria
+- Each of 023, 024, 026, 027 and 028 has a smoke check that fails against
+  spectacl =c4cb88d=.

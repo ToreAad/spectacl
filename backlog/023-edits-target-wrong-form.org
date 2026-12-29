@@ -1,0 +1,48 @@
+#+TITLE: 023 Edit and recompile commands can target the wrong form
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS: 024
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+=recompile=, =replace-symbol=, =insert-before= and =insert-after= act on the
+form that defines the symbol, or refuse. They never act on a neighbour.
+
+* Scope
+- The image's location for a definition goes stale when the file is edited
+  without reloading it. For definitions loaded from a file, Slynk derives the
+  position from the form's index in the file as it is now, so adding or
+  removing a top-level form above a definition makes its location point at
+  the neighbouring form.
+- Nothing checks that the form at the offset defines the target. The
+  identity check in =validate-replacement-definition= only applies to
+  =replace-symbol= and only when the form found there uses one of eight known
+  operators.
+- Check the form at the reported offset against the target's name; when it
+  does not match, find the definition by name in the file; when that is not
+  possible and the file changed since it was loaded, refuse and say how to
+  recover (=recompile-file=).
+- =find-definition= and =symbol-info= report the same stale location; give
+  them the corrected one where it can be found.
+
+* Acceptance criteria
+- After a top-level form is added above a definition without reloading,
+  =recompile <symbol>= compiles that symbol's form, and =replace-symbol=
+  replaces it.
+- When the definition cannot be confirmed in a changed file, the commands
+  exit non-zero, change nothing and name the recovery step.
+- Unit tests and a smoke group cover the stale case.
+
+* Evidence
+- 2026-12-29, review against a live image (spectacl =c4cb88d=): a file with
+  =(defvar *a* 1)=, =(define-condition my-error ...)= and =(defun target ()
+  :old)= was loaded, then =(defvar *b* 2)= was added after the first form and
+  =target='s body changed. =spectacl recompile fx2::target= printed
+  =Recompiled FX2::TARGET=, exit 0, and =(fx2::target)= still returned
+  =:OLD=: it had compiled the =define-condition= form.
+  =replace-symbol --diff fx2::target= showed it would overwrite the
+  =define-condition= form.
+- This also breaks spectacl's own workflow: =insert-after= without
+  =--recompile=, then =replace-symbol= on a later definition in the file.

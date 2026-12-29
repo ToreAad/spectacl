@@ -1,0 +1,41 @@
+#+TITLE: 025 Debugger inspection commands cannot see a debugger stop
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+Decide what debugger inspection spectacl offers, and make what it offers
+work against a real stop.
+
+* Scope
+- =debugger-attach= looks for =*sly-db-stack-top*= and
+  =*slynk-debugger-condition*=, which are bound only in the thread that
+  entered the debugger. Each spectacl call is a new connection served by a
+  new worker thread, so the check is always false. =backtrace=,
+  =frame-locals=, =frame-source=, =restarts= and =condition-info= depend on a
+  session that =debugger-attach= can therefore never create.
+- spectacl's own requests never leave a debugger waiting (019 aborts them),
+  so the only stop these commands could inspect is another client's.
+- Options: (a) remove the six commands, the =debugger= capability and the
+  quickstart section; (b) capture more at the moment spectacl sees the
+  =:debug= event on its own connection (frame locals, source of the top
+  frames) before it aborts, and report that with the failure; (c) both.
+- The snapshots are kept in a hash table in the image's =CL-USER= and never
+  removed, which also contradicts "stateless".
+
+* Acceptance criteria
+- No command is documented that cannot succeed.
+- If inspection stays, a smoke test shows it against a real debugger stop.
+
+* Evidence
+- 2026-12-29: with a second client verifiably stopped in the debugger (it
+  had received =(:debug 5 1 ("held open" ...))=), =spectacl debugger-attach=
+  answered "No active debugger session in the connected image", in text and
+  JSON. Unit tests cover these commands only with stubbed responses.
+
+* Open questions
+- Which option? Recommendation: (c), capture locals of the top frames in
+  the fail-fast report and remove the attach commands.

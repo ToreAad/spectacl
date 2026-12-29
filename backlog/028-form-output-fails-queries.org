@@ -1,0 +1,26 @@
+#+TITLE: 028 Queries fail when the evaluated form prints
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+A query command returns its result whether or not something printed to
+standard output while it ran.
+
+* Scope
+- =execute-query-form= treats any output captured by Slynk as a transport
+  failure (=unexpected-output=). =class-of=, =slots= and =macroexpand=
+  evaluate or expand user forms without muffling output, and any helper call
+  can print (a =print-object= method, a warning).
+- Discard stray output for helper queries, as =find-source= already does for
+  its own form.
+
+* Acceptance criteria
+- =spectacl class-of '(progn (print :side) 42)'= reports the class.
+
+* Evidence
+- 2026-12-29: that command failed with "Unexpected output from remote
+  query: :SIDE".

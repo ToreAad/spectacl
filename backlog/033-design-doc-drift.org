@@ -1,0 +1,28 @@
+#+TITLE: 033 Bring design.md back in line with the implementation
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+=design.md= describes the tool as it is; AGENTS.md names it the source of
+truth.
+
+* Scope
+- It calls debugger inspection out of scope while six such commands exist
+  (see 025).
+- "Vendoring and Distribution" describes a single =.lisp= script; the tool is
+  a built executable.
+- The status list lacks =no-debugger=, =session-not-found= and
+  =frame-not-found=; =ping=, =image-info=, =capabilities=, =system-files= and
+  =file-definitions= are not described.
+- "Form Boundary Detection" describes the paren counter (see 024).
+- =signature=, =doc=, =describe=, =apropos= and =list-symbols= return
+  =unsupported= under =--format json=; decide whether that stays.
+- AGENTS.md still says the git history is one =init= commit.
+
+* Acceptance criteria
+- Every command in =--help= is described, and nothing is described that
+  does not exist.

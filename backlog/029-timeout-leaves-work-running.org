@@ -1,0 +1,25 @@
+#+TITLE: 029 A timed-out request keeps running in the image
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+When spectacl gives up on a request, the image stops working on it, or the
+message says that it did not.
+
+* Scope
+- On timeout spectacl closes the connection; the worker thread carries on.
+- Before closing, interrupt the worker (=:emacs-interrupt=) and abort the
+  debugger level that follows, within a short grace period; or state in the
+  timeout message that the form may still be running.
+
+* Acceptance criteria
+- After =--timeout-ms 1000 eval '(progn (sleep 4) (setf *done* t))'=,
+  =*done*= stays unset, or the message says the form may still be running.
+
+* Evidence
+- 2026-12-29: after that command timed out, =*done*= was =T= five seconds
+  later.

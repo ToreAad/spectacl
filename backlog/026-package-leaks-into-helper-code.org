@@ -1,0 +1,36 @@
+#+TITLE: 026 --package changes how spectacl's own helper code is read
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+=--package= (and =SPECTACL_PACKAGE=) only decides how the user's bare
+symbols and forms are read. spectacl's helper code reads the same in every
+package and leaves the user's packages alone.
+
+* Scope
+- =remote-helper-form= prints the helper form with unqualified symbols, and
+  Slynk reads the request in the request's package. In a package that
+  shadows a CL symbol the helpers use, the helpers call the application's
+  function; in a package that does not use CL, nothing works.
+- Every helper name is interned in the request's package (or =CL-USER=) and
+  then shows up in =list-package-symbols --all= and =apropos=.
+- =eval= already prints its wrapper package-qualified; give all remote forms
+  one printer, and read them in a package of spectacl's own.
+
+* Acceptance criteria
+- =--package <p> symbol-info <name>= works when =p= shadows =search= or does
+  not use =COMMON-LISP=.
+- A query interns no symbols in the user's packages or in =CL-USER=.
+
+* Evidence
+- 2026-12-29: with =(defpackage #:shadowy (:use #:cl) (:shadow #:search))=
+  and a =shadowy::search= that signals an error, =--package shadowy
+  symbol-info thing= entered the debugger with that error; without
+  =--package= it worked. =--package nocl ping= (a package with =(:use)=)
+  failed with "illegal function call".
+- One =--package fresh symbol-info car= interned 75 symbols in the empty
+  package =FRESH=; =CL-USER= held 113 helper symbols.

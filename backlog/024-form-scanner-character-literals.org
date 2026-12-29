@@ -1,0 +1,38 @@
+#+TITLE: 024 Form scanner breaks on character literals
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS:
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+The bounds of a top-level form are found the way the Lisp reader finds them.
+
+* Scope
+- =scan-top-level-form-body= (=src/source.lisp=) counts parentheses by hand.
+  It knows strings and comments, but not =#\(=, =#\)=, =#\"=, =#\;= or
+  =|...|=.
+- Find the end of a form with the reader under =*read-suppress*=, which
+  needs no packages and evaluates nothing.
+- Replacement forms read from a file keep the trailing newline that the
+  reader consumed, so each =replace-symbol= from a file adds a blank line.
+  The stdin path trims it.
+- =eval --stdin= and the edit commands read the input form with the CLI's
+  own reader to delimit it, so a form with =#.= is refused that inline
+  =eval= accepts. Delimit with =*read-suppress*= as well; read the form as
+  data only where the identity check needs it, and let =#.= through there.
+
+* Acceptance criteria
+- =recompile= and =replace-symbol= work on a definition containing =#\)=,
+  =#\(= or =#\"=; =replace-symbol= leaves the rest of the file untouched.
+- =replace-symbol= from a file adds no blank line.
+- =eval --stdin= accepts =(list #.(+ 1 2))=.
+
+* Evidence
+- 2026-12-29: for =(defun close-paren-p (c) (char= c #\)))=, =recompile=
+  failed with =end of file= (the form text was cut one character short), and
+  =replace-symbol --diff= showed a stray =)= left on its own line after the
+  new form.
+- =echo '(list #.(+ 1 2))' | spectacl eval --stdin= failed with "can't read
+  #. while *READ-EVAL* is NIL"; the same form inline returned =(3)=.
