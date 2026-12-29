@@ -68,7 +68,7 @@
            (format nil "MY-PACKAGE:ALPHA [external] function~%MY-PACKAGE:*BETA* [external] variable~%")
            stdout))
       (is (string= "" stderr))
-      (is (search "PACKAGE-OWNED-SYMBOLS PACKAGE NIL" captured-form)))))
+      (is (search "PACKAGE-OWNED-SYMBOLS COMMON-LISP:PACKAGE COMMON-LISP:NIL" captured-form)))))
 
 (test list-package-symbols-all-uses-owned-symbol-scan
   (let (captured-form)
@@ -84,7 +84,7 @@
       (is (= 0 exit-code))
       (is (string= "" stdout))
       (is (string= "" stderr))
-      (is (search "PACKAGE-OWNED-SYMBOLS PACKAGE T" captured-form)))))
+      (is (search "PACKAGE-OWNED-SYMBOLS COMMON-LISP:PACKAGE COMMON-LISP:T" captured-form)))))
 
 (test methods-command-renders-records-with-normalized-source
   (let ((content (format nil "(defun alpha () 1)~%(defmethod beta ((thing t)) thing)~%")))
@@ -270,10 +270,10 @@
         (is (string= (format nil "(IF READY (WORK))~%") all-stdout))
         (is (string= "" default-stderr))
         (is (string= "" all-stderr))
-        (is (search "(IF NIL" default-form))
+        (is (search "(COMMON-LISP:IF COMMON-LISP:NIL" default-form))
         (is (search "MACROEXPAND-1" default-form))
-        (is (search "(IF T" all-form))
-        (is (search "MACROEXPAND COMMON-LISP-USER::FORM" all-form))))))
+        (is (search "(COMMON-LISP:IF COMMON-LISP:T" all-form))
+        (is (search "COMMON-LISP:MACROEXPAND SPECTACL-REMOTE::FORM" all-form))))))
 
 (test find-variable-refs-command-renders-records-and-mode
   (let (captured-form)

@@ -400,9 +400,9 @@
     (is-false (search "SPECTACL::" find-definition-form))
     (is-false (search "SPECTACL::" apropos-form))
     (is-false (search "SPECTACL::" debugger-form))
-    (is (search "COMMON-LISP-USER::REMOTE-FUNCTION" signature-form))
-    (is (search "COMMON-LISP-USER::RESOLVE-SYMBOL" find-definition-form))
-    (is (search "COMMON-LISP-USER::DEBUGGER-SESSION-TABLE" debugger-form))))
+    (is (search "SPECTACL-REMOTE::REMOTE-FUNCTION" signature-form))
+    (is (search "SPECTACL-REMOTE::RESOLVE-SYMBOL" find-definition-form))
+    (is (search "SPECTACL-REMOTE::DEBUGGER-SESSION-TABLE" debugger-form))))
 
 (test eval-command-prints-output-and-value
   (multiple-value-bind (exit-code stdout stderr)

@@ -89,11 +89,9 @@ returns a one-element list holding a printed plist with :status, :values,
 :output and :condition. Symbols are printed package-qualified, so the form reads the
 same whatever the request's package. Unless CATCH-ERRORS, an error reading
 or evaluating FORM-TEXT is left to the debugger."
-  (let ((*package* (find-package "KEYWORD")))
-    (prin1-to-string
-     (sanitize-remote-form
-      `(labels ,(remote-eval-helper-definitions)
-         ,(remote-eval-body-form form-text catch-errors))))))
+  (remote-form-text
+   `(labels ,(remote-eval-helper-definitions)
+      ,(remote-eval-body-form form-text catch-errors))))
 
 (defun first-or-self (value)
   (if (consp value) (first value) value))

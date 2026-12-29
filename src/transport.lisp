@@ -10,8 +10,10 @@
   "How many backtrace frames to report when the image enters the debugger.")
 
 (defun make-eval-request (form-string package-name)
+  "Request that evaluates the helper form FORM-STRING (see REMOTE-FORM-TEXT)
+with PACKAGE-NAME as the current package."
   (format nil "(:emacs-rex (swank:eval-and-grab-output ~S) ~S T ~D)"
-          form-string
+          (remote-form-wire-text form-string)
           package-name
           +eval-request-id+))
 

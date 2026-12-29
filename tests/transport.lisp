@@ -29,9 +29,49 @@
         (delete-file path)))))
 
 (test make-eval-request
-  (is (string=
-       "(:emacs-rex (swank:eval-and-grab-output \"(+ 1 2)\") \"CL-USER\" T 1)"
-       (spectacl::make-eval-request "(+ 1 2)" "CL-USER"))))
+  (let* ((request (spectacl::safe-read-from-string
+                   (spectacl::make-eval-request "(common-lisp:+ 1 2)" "MY-APP")))
+         (wire-text (second (second request))))
+    (is (eq :emacs-rex (first request)))
+    (is (string= "MY-APP" (third request)))
+    (is (eq t (fourth request)))
+    (is (= 1 (fifth request)))
+    ;; Every symbol carries its package, so the text reads the same in any
+    ;; request package, and the helper form is read in SPECTACL-REMOTE.
+    (is (search "(COMMON-LISP:PROGN (COMMON-LISP:UNLESS (COMMON-LISP:FIND-PACKAGE \"SPECTACL-REMOTE\")"
+                wire-text))
+    (is (search "(COMMON-LISP:READ-FROM-STRING \"(common-lisp:+ 1 2)\")" wire-text))
+    (is (= 3 (eval (read-from-string wire-text))))))
+
+(test remote-forms-read-the-same-in-any-package
+  ;; In a package that uses nothing and one that shadows CL names, the wire
+  ;; text still reads to the same form: no symbol depends on *package*.
+  (let ((empty (make-package (gensym "SPECTACL-TEST-EMPTY") :use '()))
+        (shadowing (make-package (gensym "SPECTACL-TEST-SHADOW") :use '("COMMON-LISP"))))
+    (unwind-protect
+         (progn
+           (shadow '("SEARCH" "LIST" "FIND-SYMBOL") shadowing)
+           (let ((wire-text (spectacl::remote-form-wire-text
+                             (spectacl::make-signature-form "car" "CL-USER")))
+                 (count-before (let ((count 0))
+                                 (do-symbols (symbol shadowing count)
+                                   (when (eq (symbol-package symbol) shadowing)
+                                     (incf count))))))
+             (dolist (package (list empty shadowing (find-package "CL-USER")))
+               (is (equal (let ((*package* (find-package "KEYWORD")))
+                            (read-from-string wire-text))
+                          (let ((*package* package))
+                            (read-from-string wire-text)))))
+             (is (= count-before
+                    (let ((count 0))
+                      (do-symbols (symbol shadowing count)
+                        (when (eq (symbol-package symbol) shadowing)
+                          (incf count))))))
+             (is (zerop (let ((count 0))
+                          (do-symbols (symbol empty count)
+                            (incf count)))))))
+      (delete-package empty)
+      (delete-package shadowing))))
 
 (test parse-return-frame-ok
   (multiple-value-bind (status output value)

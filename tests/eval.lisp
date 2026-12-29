@@ -101,7 +101,7 @@
   (let ((form (spectacl::make-structured-eval-form "(+ 1 2)")))
     (is-false (search "SPECTACL::" form))
     (is (search "COMMON-LISP:LET" form))
-    (is (search "COMMON-LISP-USER::ENCODE-RESULT" form))))
+    (is (search "SPECTACL-REMOTE::ENCODE-RESULT" form))))
 
 (test eval-text-separates-output-from-value
   (multiple-value-bind (exit-code stdout stderr)

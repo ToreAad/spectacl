@@ -654,6 +654,21 @@ into its query, rather than calling `find-symbol` directly with a raw string:
                           (find-package "<default-package>")))))
 ```
 
+### Helper Forms
+
+Each command sends one form: a `labels` form with spectacl's helper functions
+around the command's own body. Its text is printed with every symbol
+package-qualified and in standard syntax, and travels inside a small wrapper
+that makes the image read it in the package `SPECTACL-REMOTE` (created on
+first use, using only `COMMON-LISP`) and evaluate the result.
+
+So the request's package (`--package`) never decides how helper code is read:
+a package that shadows `search` or uses no `COMMON-LISP` works like any
+other. It applies only to what the helpers read at run time, which is the
+user's bare symbols and forms. The helpers' own symbols live in
+`SPECTACL-REMOTE`, not in `CL-USER` or the user's packages, so they do not
+show up in `list-package-symbols` or as candidates in the user's packages.
+
 ### Structured Introspection Output
 
 The newer agent-facing introspection commands (`symbol-info`,

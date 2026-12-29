@@ -47,9 +47,13 @@
   (or (getf response :status)
       (signal-runtime-error "Malformed remote response: ~S" response)))
 
+(defparameter +remote-package-name+ "SPECTACL-REMOTE"
+  "Package, here and in the image, that holds the symbols of helper forms.")
+
 (defun sanitize-remote-form (form)
+  "FORM with its SPECTACL symbols replaced by SPECTACL-REMOTE ones."
   (let ((source-package (find-package "SPECTACL"))
-        (target-package (find-package "CL-USER"))
+        (target-package (find-package +remote-package-name+))
         (symbol-cache (make-hash-table :test #'eq)))
     (labels ((sanitize (node)
                (cond
@@ -69,6 +73,32 @@
                  (t
                   node))))
       (sanitize form))))
+
+(defun remote-form-text (form)
+  "Text of the helper form FORM for the image. Every symbol is printed with
+its package, in standard syntax, so the text reads the same whatever the
+image's current package and printer settings are. EVAL-WITH-SLYNK has the
+image read it in SPECTACL-REMOTE."
+  (with-standard-io-syntax
+    (let ((*package* (find-package "KEYWORD"))
+          (*print-readably* nil))
+      (prin1-to-string (sanitize-remote-form form)))))
+
+(defun remote-form-wire-text (form-text)
+  "Text of a form that makes the image read FORM-TEXT (see REMOTE-FORM-TEXT)
+in the SPECTACL-REMOTE package, creating it on first use, and evaluate the
+result. The request's package (--package) therefore only applies to what the
+helper code itself reads at run time: the user's symbols and forms."
+  (with-standard-io-syntax
+    (let ((*package* (find-package "KEYWORD"))
+          (*print-readably* nil))
+      (prin1-to-string
+       `(progn
+          (unless (find-package ,+remote-package-name+)
+            (make-package ,+remote-package-name+ :use (list "COMMON-LISP")))
+          (eval (with-standard-io-syntax
+                  (let ((*package* (find-package ,+remote-package-name+)))
+                    (read-from-string ,form-text)))))))))
 
 (defun remote-helper-remote-function-definition ()
   '(remote-function (package-name symbol-name)
@@ -231,10 +261,9 @@
         (remote-helper-xref-references-definition)))
 
 (defun remote-helper-form (body-form)
-  (prin1-to-string
-   (sanitize-remote-form
-    `(labels ,(remote-helper-definitions)
-       ,body-form))))
+  (remote-form-text
+   `(labels ,(remote-helper-definitions)
+      ,body-form)))
 
 (defun remote-helper-find-first-symbol-definition ()
   '(find-first-symbol (name package-names)
@@ -451,10 +480,9 @@
                 (remote-helper-debugger-frame-public-view-definition))))
 
 (defun remote-debugger-helper-form (body-form)
-  (prin1-to-string
-   (sanitize-remote-form
-    `(labels ,(remote-debugger-helper-definitions)
-       ,body-form))))
+  (remote-form-text
+   `(labels ,(remote-debugger-helper-definitions)
+      ,body-form)))
 
 (defun make-symbol-query-form (symbol-name default-package body-form)
   (remote-helper-form

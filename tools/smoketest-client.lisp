@@ -834,6 +834,82 @@ failures are written to stdout)."
         (when (probe-file file)
           (delete-file file))))))
 
+(defun owned-symbol-count-form (package-name)
+  (format nil "(let ((count 0) (package (find-package ~S))) (do-symbols (symbol package count) (when (eq (symbol-package symbol) package) (incf count))))"
+          package-name))
+
+(defun run-hostile-package-smoke-test ()
+  ;; --package decides how the user's names are read, not how spectacl's own
+  ;; helper code is read, and queries intern nothing in the user's packages.
+  (let* ((suffix (string-upcase (smoke-suffix)))
+         (shadowing (format nil "SMOKE-SHADOW-~A" suffix))
+         (empty (format nil "SMOKE-EMPTY-~A" suffix)))
+    (assert-cli-success
+     "Define a package that shadows CL names"
+     (smoketest-command-arguments
+      "eval"
+      (format nil "(progn (make-package ~S :use (list \"COMMON-LISP\")) (shadow (list \"SEARCH\" \"POSITION\" \"FIND-SYMBOL\" \"LIST\") ~S) (make-package ~S :use nil) :packages-made)"
+              shadowing shadowing empty))
+     (lambda (stdout) (search "PACKAGES-MADE" stdout)))
+    (assert-cli-success
+     "Define functions in the shadowing package"
+     (smoketest-command-arguments
+      "eval"
+      (format nil "(progn (dolist (name (list \"SEARCH\" \"POSITION\" \"FIND-SYMBOL\" \"LIST\")) (setf (fdefinition (intern name ~S)) (lambda (&rest arguments) (declare (ignore arguments)) (error \"the application's function was called\")))) (setf (fdefinition (intern \"THING\" ~S)) (lambda () 1)) :functions-made)"
+              shadowing shadowing))
+     (lambda (stdout) (search "FUNCTIONS-MADE" stdout)))
+    (let ((cl-user-before
+            (assert-cli-success "Count CL-USER symbols"
+                                (smoketest-command-arguments
+                                 "eval" (owned-symbol-count-form "COMMON-LISP-USER"))
+                                (lambda (stdout) (parse-integer stdout :junk-allowed t))))
+          (shadowing-before
+            (assert-cli-success "Count the shadowing package's symbols"
+                                (smoketest-command-arguments
+                                 "eval" (owned-symbol-count-form shadowing))
+                                (lambda (stdout) (parse-integer stdout :junk-allowed t)))))
+      (assert-cli-success
+       "Symbol-info with --package naming a package that shadows CL names"
+       (smoketest-command-arguments "--package" shadowing "symbol-info" "thing")
+       (lambda (stdout)
+         (string-contains-all-p stdout (list (format nil "Symbol: ~A::THING" shadowing)
+                                             "Kinds: function"))))
+      (assert-cli-success
+       "Find-definition with --package naming a package that shadows CL names"
+       (smoketest-command-arguments "--package" shadowing "find-definition" "spectacl:main")
+       (lambda (stdout) (search "src/main.lisp" stdout)))
+      (assert-cli-success
+       "Ping with --package naming a package that uses nothing"
+       (smoketest-command-arguments "--package" empty "ping")
+       (lambda (stdout) (search "Pong from" stdout)))
+      (assert-cli-success
+       "Eval with --package naming a package that uses nothing"
+       (smoketest-command-arguments "--package" empty "eval" "(cl:+ 40 2)")
+       (lambda (stdout) (numeric-stdout-prefix-p stdout 42)))
+      ;; The development image has spectacl loaded and so already has the
+      ;; SPECTACL-REMOTE package; other images get it on first use.
+      (assert-cli-success
+       "Delete the helper package, as in an image that never saw spectacl"
+       (smoketest-command-arguments
+        "eval" "(progn (delete-package \"SPECTACL-REMOTE\") (null (find-package \"SPECTACL-REMOTE\")))")
+       (lambda (stdout) (search "T" stdout)))
+      (assert-cli-success
+       "Symbol-info creates the helper package on first use"
+       (smoketest-command-arguments "--package" shadowing "symbol-info" "thing")
+       (lambda (stdout) (search "Kinds: function" stdout)))
+      (assert-cli-success
+       "Queries intern nothing in the request package"
+       (smoketest-command-arguments "eval" (owned-symbol-count-form shadowing))
+       (lambda (stdout) (string= stdout shadowing-before)))
+      (assert-cli-success
+       "The empty request package stays empty"
+       (smoketest-command-arguments "eval" (owned-symbol-count-form empty))
+       (lambda (stdout) (numeric-stdout-prefix-p stdout 0)))
+      (assert-cli-success
+       "Queries intern nothing in CL-USER"
+       (smoketest-command-arguments "eval" (owned-symbol-count-form "COMMON-LISP-USER"))
+       (lambda (stdout) (string= stdout cl-user-before))))))
+
 (defparameter *smoke-groups*
   '(("basic" . run-basic-smoke-test)
     ("foreign-features" . run-foreign-features-smoke-test)
@@ -841,6 +917,7 @@ failures are written to stdout)."
     ("debugger" . run-debugger-fail-fast-smoke-test)
     ("read-only" . run-read-only-smoke-test)
     ("find-source" . run-find-source-smoke-test)
+    ("hostile-package" . run-hostile-package-smoke-test)
     ("risky-fixture" . run-risky-fixture-introspection-smoke-test)
     ("recompile" . run-recompile-workflow-smoke-test)
     ("stale-source" . run-stale-source-smoke-test)
