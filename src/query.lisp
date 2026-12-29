@@ -82,9 +82,14 @@ image read it in SPECTACL-REMOTE."
 
 (defun remote-form-wire-text (form-text)
   "Text of a form that makes the image read FORM-TEXT (see REMOTE-FORM-TEXT)
-in the SPECTACL-REMOTE package, creating it on first use, and evaluate the
-result. The request's package (--package) therefore only applies to what the
-helper code itself reads at run time: the user's symbols and forms."
+in the SPECTACL-REMOTE package, creating it on first use, evaluate the
+result, and return a one-element list holding the value's printed text.
+
+The request's package (--package) therefore only applies to what the helper
+code itself reads at run time: the user's symbols and forms. The value is
+printed here, in standard syntax and in full, because Slynk's own echo of a
+value cuts long lists and long top-level strings; a string inside a list it
+leaves alone. DECODE-WIRE-VALUE undoes the wrapping."
   (with-standard-io-syntax
     (let ((*package* (find-package "KEYWORD"))
           (*print-readably* nil))
@@ -92,9 +97,22 @@ helper code itself reads at run time: the user's symbols and forms."
        `(progn
           (unless (find-package ,+remote-package-name+)
             (make-package ,+remote-package-name+ :use (list "COMMON-LISP")))
-          (eval (with-standard-io-syntax
-                  (let ((*package* (find-package ,+remote-package-name+)))
-                    (read-from-string ,form-text)))))))))
+          (let ((value (eval (with-standard-io-syntax
+                               (let ((*package* (find-package ,+remote-package-name+)))
+                                 (read-from-string ,form-text))))))
+            (list (with-standard-io-syntax
+                    (let ((*package* (find-package "KEYWORD"))
+                          (*print-readably* nil))
+                      (prin1-to-string value))))))))))
+
+(defun decode-wire-value (echo)
+  "The printed text of a helper form's value, from Slynk's ECHO of the list
+that REMOTE-FORM-WIRE-TEXT's form returns. NIL when ECHO is something else."
+  (let ((object (ignore-errors (safe-read-from-string echo))))
+    (and (consp object)
+         (null (rest object))
+         (stringp (first object))
+         (first object))))
 
 (defun remote-helper-remote-function-definition ()
   '(remote-function (package-name symbol-name)

@@ -910,6 +910,23 @@ failures are written to stdout)."
        (smoketest-command-arguments "eval" (owned-symbol-count-form "COMMON-LISP-USER"))
        (lambda (stdout) (string= stdout cl-user-before))))))
 
+(defun run-large-result-smoke-test ()
+  ;; Slynk's echo of a value cuts lists of more than a few hundred elements.
+  (assert-cli-success
+   "Apropos with thousands of matches"
+   (smoketest-command-arguments "apropos" "e")
+   (lambda (stdout)
+     (and (> (count #\Newline stdout) 2000)
+          (search "COMMON-LISP:DEFUN" stdout))))
+  (assert-cli-exit
+   "List-package-symbols of a large package, as JSON"
+   (smoketest-command-arguments "--format" "json" "list-package-symbols" "common-lisp")
+   0
+   (lambda (stdout)
+     (string-contains-all-p stdout '("\"status\":\"ok\""
+                                     "\"symbol\":\"COMMON-LISP:CAR\""
+                                     "\"symbol\":\"COMMON-LISP:ZEROP\"")))))
+
 (defun run-json-values-smoke-test ()
   ;; Values come back as printed text, whatever they are, and the JSON
   ;; around them stays valid.
@@ -958,6 +975,7 @@ failures are written to stdout)."
     ("read-only" . run-read-only-smoke-test)
     ("find-source" . run-find-source-smoke-test)
     ("hostile-package" . run-hostile-package-smoke-test)
+    ("large-result" . run-large-result-smoke-test)
     ("json-values" . run-json-values-smoke-test)
     ("risky-fixture" . run-risky-fixture-introspection-smoke-test)
     ("recompile" . run-recompile-workflow-smoke-test)

@@ -422,6 +422,19 @@ frames continuations) frame, or NIL for any other frame."
                        :port port
                        :timeout-ms timeout-ms)))
 
+(defun wire-value-text (echo raw-frames host port timeout-ms)
+  (or (decode-wire-value echo)
+      (signal-detailed-transport-error
+       :protocol-parse-failed
+       (make-transport-result :host host
+                              :port port
+                              :timeout-ms timeout-ms
+                              :phase :parse-response
+                              :payload echo
+                              :raw-frames (reverse raw-frames))
+       "Unexpected value from Slynk: ~A"
+       echo)))
+
 (defun read-slynk-response (stream raw-frames host port timeout-ms deadline)
   (let ((debug-event nil))
     (loop
@@ -443,7 +456,10 @@ frames continuations) frame, or NIL for any other frame."
             (multiple-value-bind (done-p output value)
                 (handle-slynk-return-frame payload raw-frames host port timeout-ms)
               (when done-p
-                (return (values output value (reverse raw-frames))))))))))
+                (return (values output
+                                (wire-value-text value raw-frames
+                                                 host port timeout-ms)
+                                (reverse raw-frames))))))))))
 
 (defun eval-with-slynk (host port form-string
                         &key

@@ -41,7 +41,7 @@
     (is (search "(COMMON-LISP:PROGN (COMMON-LISP:UNLESS (COMMON-LISP:FIND-PACKAGE \"SPECTACL-REMOTE\")"
                 wire-text))
     (is (search "(COMMON-LISP:READ-FROM-STRING \"(common-lisp:+ 1 2)\")" wire-text))
-    (is (= 3 (eval (read-from-string wire-text))))))
+    (is (equal '("3") (eval (read-from-string wire-text))))))
 
 (test remote-forms-read-the-same-in-any-package
   ;; In a package that uses nothing and one that shadows CL names, the wire
@@ -264,13 +264,47 @@ and records what is written. THUNK's second argument returns the written text."
   (call-with-scripted-slynk-stream
    '("(:return (:ok (\"\" \"other\")) 2)"
      "(:new-features (:sbcl cffi-features:unix))"
-     "(:return (:ok (\"out\" \"mine\")) 1)")
+     ;; Slynk's echo of the one-element list the wire form returns.
+     "(:return (:ok (\"out\" \"(\\\"(:STATUS :OK)\\\")\")) 1)")
    (lambda (stream written)
      (declare (ignore written))
      (multiple-value-bind (output value)
          (spectacl::read-slynk-response stream '() "localhost" 4005 nil nil)
        (is (string= "out" output))
-       (is (string= "mine" value))))))
+       (is (string= "(:STATUS :OK)" value))))))
+
+(test value-that-is-not-the-wire-list-is-a-protocol-error
+  (call-with-scripted-slynk-stream
+   '("(:return (:ok (\"\" \"(:STATUS :OK ...)\")) 1)")
+   (lambda (stream written)
+     (declare (ignore written))
+     (let ((condition (capture-transport-error
+                       (lambda ()
+                         (spectacl::read-slynk-response stream '() "localhost" 4005 nil nil)))))
+       (is (typep condition 'spectacl::transport-error))
+       (is (eq :protocol-parse-failed (spectacl::transport-error-reason condition)))))))
+
+(test wire-form-returns-the-value-printed-in-full
+  ;; Slynk's echo cuts lists of more than a few hundred elements and long
+  ;; top-level strings, so the image prints the value itself.
+  (let* ((symbols (loop for i below 2000 collect (format nil "PACKAGE::SYMBOL-~D" i)))
+         (form-text (spectacl::remote-form-text `(list :status :ok :symbols ',symbols)))
+         (returned (let ((*print-length* 10)
+                         (*print-level* 2)
+                         (*package* (make-package (gensym "SPECTACL-TEST-WIRE") :use '())))
+                     (unwind-protect
+                          (eval (let ((*package* (find-package "KEYWORD")))
+                                  (read-from-string
+                                   (spectacl::remote-form-wire-text form-text))))
+                       (delete-package *package*))))
+         (decoded (spectacl::decode-wire-value (prin1-to-string returned))))
+    (is (and (consp returned) (null (rest returned)) (stringp (first returned))))
+    (is (stringp decoded))
+    (is (equal (list :status :ok :symbols symbols)
+               (spectacl::parse-printed-object decoded)))
+    (is (null (spectacl::decode-wire-value "(:STATUS :OK)")))
+    (is (null (spectacl::decode-wire-value "(\"a\" \"b\")")))
+    (is (null (spectacl::decode-wire-value "not a list (")))))
 
 (test eval-debugger-json-envelope
   (let ((original (symbol-function 'spectacl::eval-with-slynk)))

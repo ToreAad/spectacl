@@ -1,0 +1,27 @@
+#+TITLE: 035 Large results are cut by Slynk's echo
+:PROPERTIES:
+:STATUS: TODO
+:EPIC: Fix what the December 2026 code review found
+:DEPENDS: 026
+:CREATED: 2026-12-29
+:END:
+
+* Goal
+A command returns its whole result, however long.
+
+* Scope
+- spectacl reads back Slynk's echo of the helper form's value. That echo
+  cuts a list after a few hundred elements with =...= (and a long top-level
+  string, see 022), which the CLI then fails to read.
+- =eval= already avoids this by printing its result itself and returning the
+  text inside a one-element list. Do the same for every helper form, in the
+  wrapper that 026 added, so no command depends on Slynk's printer settings.
+
+* Acceptance criteria
+- =spectacl apropos e= lists every match.
+- =--format json list-package-symbols common-lisp= succeeds.
+
+* Evidence
+- 2026-12-29, found while testing 030: =spectacl apropos e= failed with
+  "Unable to parse remote response: too many dots"; the payload ended in
+  ="ASDF/PLAN::STATUS-LEVEL" ...))=.
